@@ -1,0 +1,673 @@
+mod clipboard_keys;
+mod model;
+mod preferences;
+mod preview;
+mod probe;
+mod ui;
+mod watch;
+
+use std::path::{Path, PathBuf};
+use std::sync::mpsc::{Receiver, Sender};
+
+use crate::catalog::{Entry, Kind};
+use crate::file_ops::Operation;
+use eframe::egui::{self, Key, Modifiers};
+use model::{Event, Request, Sort, Tab};
+use probe::Probe;
+
+const MAX_TABS: usize = 24;
+const ADDRESS_ID: &str = "filewiz-address";
+const FILTER_ID: &str = "filewiz-filter";
+
+pub fn run(path: PathBuf) -> Result<(), String> {
+    let verify = std::env::args_os()
+        .skip(2)
+        .any(|arg| arg == "--verify-files");
+    let path = std::path::absolute(path).map_err(|error| {
+        if verify {
+            "Files verification could not resolve the starting folder.".to_owned()
+        } else {
+            error.to_string()
+        }
+    })?;
+    let (probe, verdict) = if verify {
+        let (sender, receiver) = std::sync::mpsc::channel();
+        (Some(Probe::new(path.clone(), sender)), Some(receiver))
+    } else {
+        (None, None)
+    };
+    let options = eframe::NativeOptions {
+        viewport: egui::ViewportBuilder::default()
+            .with_decorations(true)
+            .with_resizable(true)
+            .with_inner_size([1080.0, 670.0])
+            .with_min_inner_size([750.0, 440.0])
+            .with_icon(crate::art::icon()),
+        centered: true,
+        persist_window: false,
+        ..Default::default()
+    };
+    eframe::run_native(
+        "FileWiz",
+        options,
+        Box::new(move |cc| {
+            let fixture = std::env::args_os().skip(2).any(|a| a == "--attach-fixture");
+            crate::configure_ui(&cc.egui_ctx, verify || fixture);
+            let mut browser = Browser::new(
+                path,
+                crate::native::hwnd(cc),
+                &cc.egui_ctx,
+                verify || fixture,
+            )?;
+            browser.probe = probe;
+            Ok(Box::new(browser))
+        }),
+    )
+    .map_err(|error| {
+        if verify {
+            "Files verification could not run the native window.".to_owned()
+        } else {
+            format!("Could not start FileWiz ({error}).")
+        }
+    })?;
+    if let Some(verdict) = verdict {
+        verdict
+            .try_recv()
+            .map_err(|_| "Files verification closed before completion.")??;
+        crate::log(
+            "Files verification passed: source listing, filename filter, sort, tabs, Back, Forward, and evidence/filewiz.png.",
+        );
+    }
+    Ok(())
+}
+
+#[derive(Clone, Copy)]
+enum Action {
+    Open,
+    NewFolder,
+    Cut,
+    Copy,
+    Paste,
+    Rename,
+    Recycle,
+    Properties,
+}
+
+impl Action {
+    const TOOLBAR: [Self; 7] = [
+        Self::NewFolder,
+        Self::Cut,
+        Self::Copy,
+        Self::Paste,
+        Self::Rename,
+        Self::Recycle,
+        Self::Properties,
+    ];
+
+    fn label(self) -> &'static str {
+        match self {
+            Self::Open => "Open",
+            Self::NewFolder => "New folder",
+            Self::Cut => "Cut",
+            Self::Copy => "Copy",
+            Self::Paste => "Paste",
+            Self::Rename => "Rename",
+            Self::Recycle => "Recycle",
+            Self::Properties => "Properties",
+        }
+    }
+
+    fn shortcut(self) -> &'static str {
+        match self {
+            Self::Open => "Enter",
+            Self::NewFolder => "Ctrl+Shift+N",
+            Self::Cut => "Ctrl+X",
+            Self::Copy => "Ctrl+C",
+            Self::Paste => "Ctrl+V",
+            Self::Rename => "F2",
+            Self::Recycle => "Delete",
+            Self::Properties => "Alt+Enter",
+        }
+    }
+
+    fn enabled(self, count: usize, available: bool) -> bool {
+        available
+            && match self {
+                Self::Open | Self::Rename | Self::Properties => count == 1,
+                Self::Cut | Self::Copy | Self::Recycle => count > 0,
+                Self::NewFolder | Self::Paste => true,
+            }
+    }
+}
+
+enum Prompt {
+    New {
+        parent: PathBuf,
+        name: String,
+    },
+    Rename {
+        path: PathBuf,
+        name: String,
+    },
+    Recycle {
+        paths: Vec<PathBuf>,
+        label: String,
+    },
+    CopyDrop {
+        paths: Vec<PathBuf>,
+        destination: PathBuf,
+    },
+}
+
+struct Browser {
+    tabs: Vec<Tab>,
+    prefs: preferences::Preferences,
+    preview: preview::Preview,
+    watcher: Option<watch::Watcher>,
+    active: usize,
+    next_tab: u64,
+    places: Vec<Entry>,
+    drives: Vec<Entry>,
+    reading: bool,
+    operating: bool,
+    prompt: Option<Prompt>,
+    prompt_focus: bool,
+    status: Option<(String, bool)>,
+    requests: Sender<Request>,
+    events: Receiver<Event>,
+    captured: Option<bool>,
+    probe: Option<Probe>,
+}
+
+impl Browser {
+    fn new(
+        path: PathBuf,
+        owner: isize,
+        ctx: &egui::Context,
+        verify: bool,
+    ) -> std::io::Result<Self> {
+        let (requests, events) = model::worker(owner, ctx)?;
+        clipboard_keys::attach(owner);
+        let prefs = preferences::Preferences::load(verify);
+        Ok(Self {
+            tabs: vec![Tab::new(0, path, prefs.show_hidden, Sort::default())],
+            prefs,
+            preview: preview::Preview::default(),
+            watcher: if verify {
+                None
+            } else {
+                watch::Watcher::spawn(ctx).ok()
+            },
+            active: 0,
+            next_tab: 1,
+            places: Vec::new(),
+            drives: Vec::new(),
+            reading: false,
+            operating: false,
+            prompt: None,
+            prompt_focus: false,
+            status: None,
+            requests,
+            events,
+            captured: None,
+            probe: None,
+        })
+    }
+
+    fn tab(&self) -> &Tab {
+        &self.tabs[self.active]
+    }
+    fn tab_mut(&mut self) -> &mut Tab {
+        &mut self.tabs[self.active]
+    }
+
+    fn available(&self) -> bool {
+        self.tab().listing.is_some() && !self.tab().busy && !self.operating
+    }
+
+    fn switch_tab(&mut self, index: usize) {
+        if index < self.tabs.len() && index != self.active {
+            self.active = index;
+            self.status = None;
+        }
+    }
+
+    fn new_tab(&mut self, path: PathBuf) {
+        if self.tabs.len() == MAX_TABS {
+            return;
+        }
+        let tab = self.tab();
+        let new = Tab::new(self.next_tab, path, self.prefs.show_hidden, tab.sort);
+        self.next_tab += 1;
+        self.tabs.push(new);
+        self.switch_tab(self.tabs.len() - 1);
+    }
+
+    fn close_tab(&mut self, index: usize) {
+        if self.tabs.len() <= 1 || index >= self.tabs.len() {
+            return;
+        }
+        self.tabs.remove(index);
+        if index < self.active || self.active == self.tabs.len() {
+            self.active -= 1;
+        }
+        self.status = None;
+    }
+
+    fn poll(&mut self) {
+        while let Ok(event) = self.events.try_recv() {
+            match event {
+                Event::Places { places, drives } => {
+                    self.places = places;
+                    self.drives = drives;
+                }
+                Event::Listed {
+                    tab,
+                    revision,
+                    result,
+                } => {
+                    self.reading = false;
+                    if let Some(tab) = self
+                        .tabs
+                        .iter_mut()
+                        .find(|candidate| candidate.id == tab && candidate.revision == revision)
+                    {
+                        tab.apply_listing(result);
+                    }
+                }
+                Event::Opened(result) => {
+                    self.operating = false;
+                    self.status = result.err().map(|message| (message, true));
+                }
+                Event::Operated { result, refresh } => {
+                    self.operating = false;
+                    self.status = Some(match result {
+                        Ok(message) => (message, false),
+                        Err(error) => (error, true),
+                    });
+                    if refresh {
+                        self.tabs.iter_mut().for_each(Tab::refresh);
+                    }
+                }
+                Event::Captured(success) => self.captured = Some(success),
+            }
+        }
+    }
+
+    fn dispatch(&mut self) {
+        if self.reading {
+            return;
+        }
+        let queued = if self.tab().queued {
+            Some(self.active)
+        } else {
+            self.tabs.iter().position(|tab| tab.queued)
+        };
+        let Some(index) = queued else { return };
+        let tab = &mut self.tabs[index];
+        tab.queued = false;
+        self.reading = self
+            .requests
+            .send(Request::List {
+                tab: tab.id,
+                revision: tab.revision,
+                path: tab.path.clone(),
+                show_hidden: tab.show_hidden,
+            })
+            .is_ok();
+        if !self.reading {
+            tab.apply_listing(Err("The FileWiz worker stopped.".into()));
+        }
+    }
+
+    fn refresh_external_changes(&mut self, ctx: &egui::Context, editing_before: bool) {
+        let Some(watcher) = &self.watcher else { return };
+        watcher.follow(&self.tab().path);
+        if !self.operating
+            && self.prompt.is_none()
+            && !self.tab().busy
+            && !editing_before
+            && !Self::text_focused(ctx)
+            && !ctx.input(|input| input.pointer.any_down())
+            && watcher.take_change()
+        {
+            // This read can reuse the revision since no older active-tab read is pending.
+            // Keeping the revision also preserves the listing's scroll state.
+            let tab = self.tab_mut();
+            tab.queued = true;
+            tab.busy = true;
+            tab.error = None;
+        }
+    }
+
+    fn activate(&mut self, entry: Entry) {
+        if entry.kind == Kind::Folder {
+            self.status = None;
+            self.tab_mut().navigate(entry.path);
+        } else if !self.operating {
+            self.send(Request::Open(entry));
+        }
+    }
+
+    fn send(&mut self, request: Request) {
+        self.operating = self.requests.send(request).is_ok();
+        self.status = (!self.operating).then(|| ("The FileWiz worker stopped.".into(), true));
+    }
+
+    fn operate(&mut self, operation: Operation, refresh: bool) {
+        if !self.operating {
+            self.send(Request::Operate { operation, refresh });
+        }
+    }
+
+    fn action(&mut self, action: Action) {
+        let tab = self.tab();
+        if !action.enabled(tab.selection.len(), self.available()) {
+            return;
+        }
+        let entries = tab.listing.as_ref().map_or_else(Vec::new, |listing| {
+            listing
+                .rows
+                .iter()
+                .filter(|row| tab.selection.contains(&row.entry.path))
+                .map(|row| row.entry.clone())
+                .collect::<Vec<_>>()
+        });
+        let paths = || entries.iter().map(|entry| entry.path.clone()).collect();
+        match action {
+            Action::Open => {
+                if let Some(entry) = entries.first() {
+                    self.activate(entry.clone());
+                }
+            }
+            Action::NewFolder => {
+                self.prompt = Some(Prompt::New {
+                    parent: tab.path.clone(),
+                    name: String::new(),
+                });
+                self.prompt_focus = true;
+            }
+            Action::Cut | Action::Copy => self.operate(
+                Operation::Clipboard {
+                    paths: paths(),
+                    cut: matches!(action, Action::Cut),
+                },
+                false,
+            ),
+            Action::Paste => self.operate(
+                Operation::Paste {
+                    destination: tab.path.clone(),
+                },
+                true,
+            ),
+            Action::Rename => {
+                if let Some(entry) = entries.first() {
+                    self.prompt = Some(Prompt::Rename {
+                        path: entry.path.clone(),
+                        name: entry.label.clone(),
+                    });
+                    self.prompt_focus = true;
+                }
+            }
+            Action::Recycle => {
+                if let Some(first) = entries.first() {
+                    let label = if entries.len() == 1 {
+                        format!("Move “{}” to the Recycle Bin?", first.label)
+                    } else {
+                        format!("Move {} items to the Recycle Bin?", entries.len())
+                    };
+                    self.prompt = Some(Prompt::Recycle {
+                        paths: paths(),
+                        label,
+                    });
+                }
+            }
+            Action::Properties => {
+                if let Some(entry) = entries.first() {
+                    self.operate(
+                        Operation::Properties {
+                            path: entry.path.clone(),
+                        },
+                        false,
+                    );
+                }
+            }
+        }
+    }
+
+    fn up(&mut self) {
+        if let Some(parent) = self.tab().path.parent().map(Path::to_path_buf) {
+            self.status = None;
+            self.tab_mut().navigate(parent);
+        }
+    }
+
+    fn new_window(&mut self) {
+        let result = std::env::current_exe().and_then(|exe| {
+            let mut command = std::process::Command::new(exe);
+            if std::env::args_os()
+                .nth(1)
+                .is_some_and(|arg| arg == "--files")
+            {
+                command.arg("--files");
+            }
+            command.arg(&self.tab().path).spawn()
+        });
+        if let Err(error) = result {
+            self.status = Some((
+                format!("Could not open a new FileWiz window ({error})."),
+                true,
+            ));
+        }
+    }
+
+    fn preserve_preferences(&mut self) {
+        if let Err(error) = self.prefs.save() {
+            self.status = Some((error, true));
+        }
+    }
+
+    fn toggle_preview(&mut self) {
+        self.prefs.show_preview = !self.prefs.show_preview;
+        self.preserve_preferences();
+    }
+
+    fn update_hidden(&mut self) {
+        for tab in &mut self.tabs {
+            tab.show_hidden = self.prefs.show_hidden;
+            tab.clear_selection();
+            tab.refresh();
+        }
+        self.preserve_preferences();
+    }
+
+    fn toggle_favorite(&mut self, path: &Path) {
+        if let Err(error) = self.prefs.toggle_favorite(path) {
+            self.status = Some((error, true));
+        }
+    }
+
+    fn receive_drop(&mut self, ctx: &egui::Context) {
+        if self.probe.is_some() || self.prompt.is_some() || !self.available() {
+            return;
+        }
+        let paths = ctx.input(|input| {
+            let mut seen = std::collections::HashSet::new();
+            input
+                .raw
+                .dropped_files
+                .iter()
+                .filter_map(|file| file.path.as_ref())
+                .filter(|path| path.is_absolute() && seen.insert((*path).clone()))
+                .cloned()
+                .collect::<Vec<_>>()
+        });
+        if !paths.is_empty() {
+            self.prompt = Some(Prompt::CopyDrop {
+                paths,
+                destination: self.tab().path.clone(),
+            });
+        }
+    }
+
+    fn select_path(&mut self, path: PathBuf, ctrl: bool, shift: bool) {
+        let tab = self.tab_mut();
+        let range = if shift {
+            let anchor = tab.anchor.as_ref().or(tab.cursor.as_ref()).unwrap_or(&path);
+            tab.listing.as_ref().map_or_else(Vec::new, |listing| {
+                let rows = listing.filtered(&tab.filter);
+                let from = rows.iter().position(|row| row.entry.path == *anchor);
+                let to = rows.iter().position(|row| row.entry.path == path);
+                match (from, to) {
+                    (Some(from), Some(to)) => rows[from.min(to)..=from.max(to)]
+                        .iter()
+                        .map(|row| row.entry.path.clone())
+                        .collect(),
+                    _ => Vec::new(),
+                }
+            })
+        } else {
+            Vec::new()
+        };
+        tab.select(path, &range, ctrl, shift);
+    }
+
+    fn step_selection(&mut self, key: Key, mods: Modifiers) {
+        let tab = self.tab();
+        let Some(listing) = &tab.listing else { return };
+        let visible = listing.filtered(&tab.filter);
+        if visible.is_empty() {
+            return;
+        }
+        let current = tab
+            .cursor
+            .as_ref()
+            .and_then(|path| visible.iter().position(|row| &row.entry.path == path));
+        let next = match key {
+            Key::ArrowUp => current.map_or(0, |index| index.saturating_sub(1)),
+            Key::ArrowDown => current.map_or(0, |index| (index + 1).min(visible.len() - 1)),
+            Key::End => visible.len() - 1,
+            _ => 0,
+        };
+        let path = visible[next].entry.path.clone();
+        if mods.ctrl && !mods.shift {
+            self.tab_mut().cursor = Some(path);
+        } else {
+            self.select_path(path, mods.ctrl, mods.shift);
+        }
+        self.tab_mut().reveal = Some(next);
+    }
+
+    fn text_focused(ctx: &egui::Context) -> bool {
+        ctx.memory(|memory| {
+            matches!(memory.focused(), Some(id)
+            if id == egui::Id::new(ADDRESS_ID) || id == egui::Id::new(FILTER_ID))
+        })
+    }
+
+    fn keyboard(&mut self, ctx: &egui::Context, editing_before: bool) {
+        let clipboard_shortcut = clipboard_keys::take(ctx);
+        let address = egui::Id::new(ADDRESS_ID);
+        let filter = egui::Id::new(FILTER_ID);
+        if self.prompt.is_some() || editing_before || Self::text_focused(ctx) {
+            return;
+        }
+        let press = |mods, key| {
+            let pressed = ctx.input_mut(|input| input.consume_key(mods, key));
+            if pressed {
+                ctx.request_repaint();
+            }
+            pressed
+        };
+        if press(Modifiers::CTRL, Key::L) {
+            ctx.memory_mut(|memory| memory.request_focus(address));
+        } else if press(Modifiers::CTRL, Key::F) {
+            ctx.memory_mut(|memory| memory.request_focus(filter));
+        } else if press(Modifiers::CTRL, Key::T) {
+            self.new_tab(self.tab().path.clone());
+        } else if press(Modifiers::CTRL, Key::N) {
+            self.new_window();
+        } else if press(Modifiers::CTRL, Key::W) {
+            self.close_tab(self.active);
+        } else if press(Modifiers::CTRL | Modifiers::SHIFT, Key::Tab) {
+            self.switch_tab((self.active + self.tabs.len() - 1) % self.tabs.len());
+        } else if press(Modifiers::CTRL, Key::Tab) {
+            self.switch_tab((self.active + 1) % self.tabs.len());
+        } else if press(Modifiers::ALT, Key::ArrowLeft) {
+            self.tab_mut().go_back();
+        } else if press(Modifiers::ALT, Key::ArrowRight) {
+            self.tab_mut().go_forward();
+        } else if press(Modifiers::ALT, Key::ArrowUp) {
+            self.up();
+        } else if press(Modifiers::ALT, Key::P) {
+            self.toggle_preview();
+        } else if press(Modifiers::NONE, Key::F5) {
+            self.tab_mut().refresh();
+        } else if press(Modifiers::CTRL | Modifiers::SHIFT, Key::N) {
+            self.action(Action::NewFolder);
+        } else if let Some(action) = clipboard_shortcut {
+            self.action(action);
+            ctx.request_repaint();
+        } else if press(Modifiers::CTRL, Key::C) {
+            self.action(Action::Copy);
+        } else if press(Modifiers::CTRL, Key::X) {
+            self.action(Action::Cut);
+        } else if press(Modifiers::CTRL, Key::V) {
+            self.action(Action::Paste);
+        } else if press(Modifiers::ALT, Key::Enter) {
+            self.action(Action::Properties);
+        } else if press(Modifiers::NONE, Key::F2) {
+            self.action(Action::Rename);
+        } else if press(Modifiers::NONE, Key::Delete) || press(Modifiers::SHIFT, Key::Delete) {
+            self.action(Action::Recycle);
+        } else if press(Modifiers::NONE, Key::Enter) {
+            self.action(Action::Open);
+        } else if press(Modifiers::CTRL, Key::A) {
+            let tab = self.tab_mut();
+            if let Some(listing) = &tab.listing {
+                tab.selection = listing
+                    .filtered(&tab.filter)
+                    .iter()
+                    .map(|row| row.entry.path.clone())
+                    .collect();
+            }
+        } else if press(Modifiers::CTRL, Key::Space) {
+            if let Some(path) = self.tab().cursor.clone() {
+                self.select_path(path, true, false);
+            }
+        } else if press(Modifiers::NONE, Key::Escape) {
+            self.tab_mut().clear_selection();
+        } else {
+            let mods = ctx.input(|input| input.modifiers);
+            if !mods.alt && !mods.mac_cmd {
+                for key in [Key::ArrowUp, Key::ArrowDown, Key::Home, Key::End] {
+                    if press(mods, key) {
+                        self.step_selection(key, mods);
+                        break;
+                    }
+                }
+            }
+        }
+    }
+}
+
+impl eframe::App for Browser {
+    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        self.poll();
+        self.receive_drop(ui.ctx());
+        let editing = Self::text_focused(ui.ctx()) || self.prompt.is_some();
+        self.render(ui);
+        self.keyboard(ui.ctx(), editing);
+        if let Some(mut probe) = self.probe.take() {
+            match probe.advance(self, ui.ctx()) {
+                Ok(false) => self.probe = Some(probe),
+                result => {
+                    probe.finish(result.map(|_| ()));
+                    ui.ctx().send_viewport_cmd(egui::ViewportCommand::Close);
+                }
+            }
+        }
+        self.refresh_external_changes(ui.ctx(), editing);
+        self.dispatch();
+    }
+}

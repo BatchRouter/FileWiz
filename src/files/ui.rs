@@ -1,0 +1,981 @@
+use std::path::{Path, PathBuf};
+
+use eframe::egui::{self, Color32, Key, Rect, Response, Sense, Stroke, Ui, pos2, vec2};
+use wiz_ui::{
+    Product, fonts,
+    icons::{self, Icon},
+};
+
+use super::model::{Column, Row, Sort, byte_size};
+use super::{ADDRESS_ID, Action, Browser, FILTER_ID, MAX_TABS, Prompt};
+use crate::catalog::{Entry, Kind};
+use crate::file_ops::Operation;
+
+fn colors() -> wiz_ui::Palette {
+    wiz_ui::theme::current(Product::CoreWiz)
+}
+const ALERT: Color32 = Color32::from_rgb(255, 178, 160);
+const ROW_HEIGHT: f32 = 31.0;
+const COMPACT_ROW_HEIGHT: f32 = 24.0;
+
+impl Browser {
+    pub(super) fn render(&mut self, ui: &mut Ui) {
+        egui::Panel::top("filewiz-tabs")
+            .frame(panel(colors().bg, 8))
+            .show_inside(ui, |ui| self.tab_bar(ui));
+        egui::Panel::top("filewiz-navigation")
+            .frame(panel(colors().panel, 8))
+            .show_inside(ui, |ui| self.navigation_bar(ui));
+        egui::Panel::top("filewiz-actions")
+            .frame(panel(colors().bg, 6))
+            .show_inside(ui, |ui| self.actions_bar(ui));
+        egui::Panel::bottom("filewiz-status")
+            .frame(panel(colors().bg, 7))
+            .show_inside(ui, |ui| self.status_bar(ui));
+        egui::Panel::left("filewiz-places")
+            .exact_size(165.0)
+            .resizable(false)
+            .frame(panel(colors().bg, 11))
+            .show_inside(ui, |ui| self.sidebar(ui));
+        if self.prefs.show_preview {
+            if ui.available_width() >= 680.0 {
+                let width = (ui.available_width() * 0.34).clamp(240.0, 320.0);
+                egui::Panel::right("filewiz-preview")
+                    .exact_size(width)
+                    .frame(panel(colors().bg, 11))
+                    .show_inside(ui, |ui| self.preview_pane(ui));
+            } else {
+                let height = (ui.available_height() * 0.42).clamp(95.0, 200.0);
+                egui::Panel::bottom("filewiz-preview-bottom")
+                    .exact_size(height)
+                    .frame(panel(colors().bg, 9))
+                    .show_inside(ui, |ui| self.preview_pane(ui));
+            }
+        } else {
+            self.preview.hide();
+        }
+        egui::CentralPanel::default()
+            .frame(panel(colors().panel, 13))
+            .show_inside(ui, |ui| self.listing(ui));
+        self.show_prompt(ui.ctx());
+    }
+
+    fn preview_pane(&mut self, ui: &mut Ui) {
+        let selection = &self.tab().selection;
+        let path = if selection.len() == 1 {
+            selection.iter().next().cloned()
+        } else {
+            None
+        };
+        self.preview.show(ui, path.as_deref());
+    }
+
+    fn tab_bar(&mut self, ui: &mut Ui) {
+        let mut switch = None;
+        let mut close = None;
+        ui.horizontal(|ui| {
+            let (square, _) = ui.allocate_exact_size(vec2(29.0, 29.0), Sense::hover());
+            ui.painter()
+                .rect_filled(square.shrink(1.0), 7.0, colors().surface);
+            paint_icon(ui, square.center(), Icon::Folder, colors().accent);
+            ui.label(fonts::heading(ui.ctx(), "FileWiz").size(17.0));
+            ui.add_space(13.0);
+            let space = (ui.available_width() - 39.0).max(130.0);
+            egui::ScrollArea::horizontal()
+                .id_salt("filewiz-tab-strip")
+                .max_width(space)
+                .auto_shrink([true, true])
+                .show(ui, |ui| {
+                    ui.horizontal(|ui| {
+                        for (index, tab) in self.tabs.iter().enumerate() {
+                            let name = path_label(&tab.path);
+                            ui.push_id(tab.id, |ui| {
+                                let label =
+                                    egui::Button::selectable(index == self.active, name.as_ref())
+                                        .truncate();
+                                let response = ui.add_sized([113.0, 31.0], label);
+                                if response.middle_clicked() {
+                                    close = Some(index);
+                                } else if response.clicked() {
+                                    switch = Some(index);
+                                }
+                                response.on_hover_text(tab.path.to_string_lossy());
+                                if self.tabs.len() > 1 {
+                                    if icon_button(
+                                        ui,
+                                        Icon::Close,
+                                        "Close tab (Ctrl+W)",
+                                        true,
+                                        23.0,
+                                    )
+                                    .clicked()
+                                    {
+                                        close = Some(index);
+                                    }
+                                    ui.add_space(2.0);
+                                }
+                            });
+                        }
+                    });
+                });
+            if icon_button(
+                ui,
+                Icon::Plus,
+                "New tab (Ctrl+T)",
+                self.tabs.len() < MAX_TABS,
+                31.0,
+            )
+            .clicked()
+            {
+                self.new_tab(self.tab().path.clone());
+            }
+        });
+        if let Some(index) = close {
+            self.close_tab(index);
+        } else if let Some(index) = switch {
+            self.switch_tab(index);
+        }
+    }
+
+    fn navigation_bar(&mut self, ui: &mut Ui) {
+        ui.spacing_mut().item_spacing.x = 5.0;
+        ui.horizontal(|ui| {
+            if icon_button(
+                ui,
+                Icon::Back,
+                "Back (Alt+Left)",
+                !self.tab().back.is_empty(),
+                31.0,
+            )
+            .clicked()
+            {
+                self.tab_mut().go_back();
+            }
+            if icon_button(
+                ui,
+                Icon::Forward,
+                "Forward (Alt+Right)",
+                !self.tab().forward.is_empty(),
+                31.0,
+            )
+            .clicked()
+            {
+                self.tab_mut().go_forward();
+            }
+            if icon_button(
+                ui,
+                Icon::Up,
+                "Up one folder (Alt+Up)",
+                self.tab().path.parent().is_some(),
+                31.0,
+            )
+            .clicked()
+            {
+                self.up();
+            }
+            if icon_button(ui, Icon::Refresh, "Refresh (F5)", true, 31.0).clicked() {
+                self.tab_mut().refresh();
+            }
+
+            ui.add_space(6.0);
+            let filter_width = 188.0;
+            let address_width = (ui.available_width() - filter_width - 54.0).max(80.0);
+            let address = ui.add_sized(
+                [address_width, 32.0],
+                wiz_ui::text_edit(ui, &mut self.tab_mut().address)
+                    .id(egui::Id::new(ADDRESS_ID))
+                    .hint_text("Folder path"),
+            );
+            let enter = address.lost_focus() && ui.input(|input| input.key_pressed(Key::Enter));
+            if ui
+                .add_sized([42.0, 32.0], egui::Button::new("Go"))
+                .clicked()
+                || enter
+            {
+                let path = PathBuf::from(self.tab().address.trim().trim_matches('"'));
+                if path.is_absolute() {
+                    self.status = None;
+                    self.tab_mut().navigate(path);
+                } else {
+                    self.status = Some(("Enter an absolute path, such as C:\\Users.".into(), true));
+                }
+            }
+            ui.add_space(2.0);
+            if ui
+                .add_sized(
+                    [filter_width, 32.0],
+                    wiz_ui::text_edit(ui, &mut self.tab_mut().filter)
+                        .id(egui::Id::new(FILTER_ID))
+                        .hint_text("Filter filenames"),
+                )
+                .on_hover_text("Filter this folder (Ctrl+F)")
+                .changed()
+            {
+                let tab = self.tab_mut();
+                tab.clear_selection();
+                tab.reveal = Some(0);
+            }
+        });
+    }
+
+    fn actions_bar(&mut self, ui: &mut Ui) {
+        let mut clicked = None;
+        let available = self.available();
+        let count = self.tab().selection.len();
+        let full = ui.available_width() >= 880.0;
+        ui.horizontal(|ui| {
+            for action in Action::TOOLBAR {
+                let enabled = action.enabled(count, available);
+                let tooltip = format!("{} ({})", action.label(), action.shortcut());
+                let response = if matches!(action, Action::NewFolder) || full {
+                    labeled_button(ui, action_icon(action), action.label(), enabled, false)
+                        .on_hover_text(&tooltip)
+                        .on_disabled_hover_text(&tooltip)
+                } else {
+                    icon_button(ui, action_icon(action), &tooltip, enabled, 32.0)
+                };
+                if response.clicked() {
+                    clicked = Some(action);
+                }
+            }
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                ui.menu_button("View", |ui| {
+                    ui.set_min_width(210.);
+                    if wiz_ui::checkbox(ui, &mut self.prefs.show_preview, "Preview pane (Alt+P)")
+                        .changed()
+                    {
+                        self.preserve_preferences();
+                    }
+                    if wiz_ui::checkbox(ui, &mut self.prefs.show_hidden, "Hidden items").changed() {
+                        self.update_hidden();
+                    }
+                    if wiz_ui::checkbox(ui, &mut self.prefs.compact, "Compact rows").changed() {
+                        self.preserve_preferences();
+                    }
+                    ui.separator();
+                    if ui.button("New window (Ctrl+N)").clicked() {
+                        self.new_window();
+                        ui.close();
+                    }
+                });
+                let path = self.tab().path.clone();
+                let pinned = self.prefs.is_favorite(&path);
+                let label = if pinned {
+                    "Remove from favorites"
+                } else {
+                    "Add to favorites"
+                };
+                let icon = if pinned { Icon::Check } else { Icon::Plus };
+                let enabled = pinned || (self.tab().listing.is_some() && !self.tab().busy);
+                let pin = if full {
+                    labeled_button(
+                        ui,
+                        icon,
+                        if pinned { "Unpin folder" } else { "Pin folder" },
+                        enabled,
+                        pinned,
+                    )
+                    .on_hover_text(label)
+                } else {
+                    icon_button(ui, icon, label, enabled, 32.0)
+                };
+                if pin.clicked() {
+                    self.toggle_favorite(&path);
+                }
+            });
+        });
+        if let Some(action) = clicked {
+            self.action(action);
+        }
+    }
+
+    fn sidebar(&mut self, ui: &mut Ui) {
+        let mut target = None;
+        let mut new_tab = false;
+        let mut unpin = None;
+        egui::ScrollArea::vertical()
+            .id_salt("filewiz-places-list")
+            .show(ui, |ui| {
+                ui.add_space(8.0);
+                ui.label(
+                    fonts::weight(ui.ctx(), "Favorites", fonts::LABEL)
+                        .size(12.0)
+                        .color(colors().muted),
+                );
+                ui.add_space(5.0);
+                if self.prefs.favorites.is_empty() {
+                    ui.label(
+                        egui::RichText::new("Pin a folder to add it here.")
+                            .size(11.0)
+                            .color(colors().muted),
+                    );
+                }
+                for path in &self.prefs.favorites {
+                    let label = path_label(path);
+                    let response =
+                        labeled_button(ui, Icon::Folder, &label, true, *path == self.tab().path)
+                            .on_hover_text(path.to_string_lossy());
+                    if response.clicked() {
+                        target = Some(path.clone());
+                    }
+                    response.context_menu(|ui| {
+                        if ui
+                            .add_enabled(
+                                self.tabs.len() < MAX_TABS,
+                                egui::Button::new("Open in new tab"),
+                            )
+                            .clicked()
+                        {
+                            target = Some(path.clone());
+                            new_tab = true;
+                            ui.close();
+                        }
+                        if ui.button("Remove from favorites").clicked() {
+                            unpin = Some(path.clone());
+                            ui.close();
+                        }
+                    });
+                }
+                ui.add_space(9.0);
+                for (heading, entries) in [("Places", &self.places), ("Drives", &self.drives)] {
+                    ui.add_space(8.0);
+                    ui.label(
+                        fonts::weight(ui.ctx(), heading, fonts::LABEL)
+                            .size(12.0)
+                            .color(colors().muted),
+                    );
+                    ui.add_space(5.0);
+                    for entry in entries {
+                        let icon = if heading == "Drives" {
+                            Icon::Drive
+                        } else {
+                            match entry.label.as_str() {
+                                "Documents" => Icon::Document,
+                                "Pictures" => Icon::Image,
+                                "Music" => Icon::Audio,
+                                "Videos" => Icon::Video,
+                                _ => Icon::Folder,
+                            }
+                        };
+                        let response = labeled_button(
+                            ui,
+                            icon,
+                            &entry.label,
+                            true,
+                            entry.path == self.tab().path,
+                        );
+                        if response.clicked() {
+                            target = Some(entry.path.clone());
+                        }
+                        response.context_menu(|ui| {
+                            if ui
+                                .add_enabled(
+                                    self.tabs.len() < MAX_TABS,
+                                    egui::Button::new("Open in new tab"),
+                                )
+                                .clicked()
+                            {
+                                target = Some(entry.path.clone());
+                                new_tab = true;
+                                ui.close();
+                            }
+                        });
+                    }
+                    ui.add_space(9.0);
+                }
+            });
+        if let Some(path) = unpin {
+            self.toggle_favorite(&path);
+        }
+        if let Some(path) = target {
+            if new_tab {
+                self.new_tab(path);
+            } else {
+                self.status = None;
+                self.tab_mut().navigate(path);
+            }
+        }
+    }
+
+    fn listing(&mut self, ui: &mut Ui) {
+        let row_height = if self.prefs.compact {
+            COMPACT_ROW_HEIGHT
+        } else {
+            ROW_HEIGHT
+        };
+        let reveal = self.tab_mut().reveal.take();
+        let tab = self.tab();
+        ui.horizontal(|ui| {
+            let name = path_label(&tab.path);
+            ui.add(egui::Label::new(fonts::heading(ui.ctx(), name.as_ref()).size(20.0)).truncate())
+                .on_hover_text(tab.path.to_string_lossy());
+            if tab.busy || self.operating {
+                ui.spinner();
+            }
+        });
+        ui.add_space(9.0);
+        if let Some(error) = &tab.error {
+            ui.colored_label(ALERT, error);
+            return;
+        }
+        let Some(listing) = &tab.listing else {
+            ui.label(egui::RichText::new("Loading folder…").color(colors().muted));
+            return;
+        };
+        ui.spacing_mut().item_spacing.y = 1.0;
+        ui.spacing_mut().scroll = egui::style::ScrollStyle::thin();
+        let columns = Columns::for_width(ui.available_width());
+        let header = list_header(ui, columns, tab.sort);
+        let mut intent = None;
+        let visible = listing.filtered(&tab.filter);
+        let available = self.available();
+        if visible.is_empty() {
+            ui.add_space(14.0);
+            ui.label(
+                egui::RichText::new(if tab.filter.trim().is_empty() {
+                    "This folder has no visible items."
+                } else {
+                    "No items match this filter."
+                })
+                .color(colors().muted),
+            );
+        } else {
+            let mut scroll = egui::ScrollArea::vertical()
+                .id_salt(("filewiz-rows", tab.id, tab.revision))
+                .auto_shrink([false, false]);
+            if let Some(index) = reveal {
+                let pitch = row_height + ui.spacing().item_spacing.y;
+                let top = (index as f32 * pitch - (ui.available_height() - pitch) * 0.5).max(0.0);
+                scroll = scroll.vertical_scroll_offset(top);
+            }
+            scroll.show_rows(ui, row_height, visible.len(), |ui, range| {
+                for index in range {
+                    let row = visible[index];
+                    let selected = tab.selection.contains(&row.entry.path);
+                    let cursor = tab.cursor.as_ref() == Some(&row.entry.path);
+                    let response = file_row(ui, row, columns, index, selected, cursor, row_height);
+                    if available && response.double_clicked() {
+                        intent = Some(ListIntent::Open(row.entry.clone()));
+                    } else if response.clicked() {
+                        let mods = ui.input(|input| input.modifiers);
+                        intent = Some(ListIntent::Select(
+                            row.entry.path.clone(),
+                            mods.ctrl,
+                            mods.shift,
+                        ));
+                    } else if response.secondary_clicked() && !selected {
+                        intent = Some(ListIntent::Select(row.entry.path.clone(), false, false));
+                    }
+                    response.context_menu(|ui| {
+                        if row.entry.kind == Kind::Folder
+                            && ui
+                                .add_enabled(
+                                    available && self.tabs.len() < MAX_TABS,
+                                    egui::Button::new("Open in new tab"),
+                                )
+                                .clicked()
+                        {
+                            intent = Some(ListIntent::NewTab(row.entry.path.clone()));
+                            ui.close();
+                        }
+                        let count = if selected { tab.selection.len() } else { 1 };
+                        for action in [
+                            Action::Open,
+                            Action::Cut,
+                            Action::Copy,
+                            Action::Paste,
+                            Action::Rename,
+                            Action::Recycle,
+                            Action::Properties,
+                        ] {
+                            let label = format!("{}   {}", action.label(), action.shortcut());
+                            if ui
+                                .add_enabled(
+                                    action.enabled(count, available),
+                                    egui::Button::new(label),
+                                )
+                                .clicked()
+                            {
+                                intent = Some(ListIntent::Menu(row.entry.path.clone(), action));
+                                ui.close();
+                            }
+                        }
+                    });
+                }
+            });
+        }
+        if let Some(column) = header {
+            let tab = self.tab_mut();
+            tab.set_sort(column);
+            tab.reveal = Some(0);
+        }
+        if let Some(intent) = intent {
+            ui.ctx().request_repaint();
+            match intent {
+                ListIntent::Select(path, ctrl, shift) => self.select_path(path, ctrl, shift),
+                ListIntent::Open(entry) => self.activate(entry),
+                ListIntent::NewTab(path) => self.new_tab(path),
+                ListIntent::Menu(path, action) => {
+                    if !self.tab().selection.contains(&path) {
+                        self.select_path(path, false, false);
+                    }
+                    self.action(action);
+                }
+            }
+        }
+    }
+
+    fn status_bar(&self, ui: &mut Ui) {
+        let tab = self.tab();
+        let summary = match &tab.listing {
+            Some(listing) => {
+                let mut summary = format!(
+                    "{} folders  ·  {} files",
+                    listing.folders,
+                    listing.rows.len() - listing.folders
+                );
+                if !tab.selection.is_empty() {
+                    summary.push_str(&format!("  ·  {} selected", tab.selection.len()));
+                }
+                if !tab.filter.trim().is_empty() {
+                    summary.push_str(&format!(
+                        "  ·  {} matching",
+                        listing.filtered(&tab.filter).len()
+                    ));
+                }
+                if listing.limited {
+                    summary.push_str("  ·  Listing limited");
+                }
+                if listing.skipped > 0 {
+                    summary.push_str(&format!("  ·  {} unavailable", listing.skipped));
+                }
+                summary
+            }
+            None if tab.busy => "Reading folder…".into(),
+            None => "Folder unavailable".into(),
+        };
+        ui.horizontal(|ui| {
+            ui.label(
+                egui::RichText::new(summary)
+                    .size(12.0)
+                    .color(colors().muted),
+            );
+            if let Some((status, error)) = &self.status {
+                let color = if *error { ALERT } else { colors().accent };
+                ui.separator();
+                ui.add(
+                    egui::Label::new(egui::RichText::new(status).size(12.0).color(color))
+                        .truncate(),
+                )
+                .on_hover_text(status);
+            }
+        });
+    }
+
+    fn show_prompt(&mut self, ctx: &egui::Context) {
+        let Some(mut prompt) = self.prompt.take() else {
+            return;
+        };
+        let mut submit = false;
+        let mut cancel = false;
+        let focus = std::mem::take(&mut self.prompt_focus);
+        let response =
+            egui::Modal::new(egui::Id::new("filewiz-operation-dialog")).show(ctx, |ui| {
+                ui.set_width(374.0);
+                let title = match &prompt {
+                    Prompt::New { .. } => "New folder",
+                    Prompt::Rename { .. } => "Rename",
+                    Prompt::Recycle { .. } => "Move to Recycle Bin",
+                    Prompt::CopyDrop { .. } => "Copy dropped items",
+                };
+                ui.label(fonts::heading(ui.ctx(), title).size(19.0));
+                ui.add_space(9.0);
+                let (ready, confirm) = match &mut prompt {
+                    Prompt::New { name, .. } | Prompt::Rename { name, .. } => {
+                        let field = ui.add(
+                            wiz_ui::text_edit(ui, name)
+                                .hint_text("Name")
+                                .desired_width(350.0),
+                        );
+                        if focus {
+                            field.request_focus();
+                            if let Some(mut state) = egui::TextEdit::load_state(ui.ctx(), field.id)
+                            {
+                                state
+                                    .cursor
+                                    .set_char_range(Some(egui::text::CCursorRange::two(
+                                        egui::text::CCursor::new(0),
+                                        egui::text::CCursor::new(name.chars().count()),
+                                    )));
+                                state.store(ui.ctx(), field.id);
+                            }
+                        }
+                        let ready = !name.trim().is_empty();
+                        submit = ready
+                            && field.lost_focus()
+                            && ui.input(|input| input.key_pressed(Key::Enter));
+                        (
+                            ready,
+                            if title == "Rename" {
+                                "Rename"
+                            } else {
+                                "Create"
+                            },
+                        )
+                    }
+                    Prompt::Recycle { label, .. } => {
+                        ui.label(label.as_str());
+                        (true, "Move to Recycle Bin")
+                    }
+                    Prompt::CopyDrop { paths, destination } => {
+                        if paths.len() == 1 {
+                            ui.label("Copy 1 dropped item to this folder?");
+                        } else {
+                            ui.label(format!(
+                                "Copy {} dropped items to this folder?",
+                                paths.len()
+                            ));
+                        }
+                        ui.label(
+                            egui::RichText::new(destination.to_string_lossy())
+                                .monospace()
+                                .color(colors().muted),
+                        );
+                        (true, "Copy here")
+                    }
+                };
+                ui.add_space(13.0);
+                ui.horizontal(|ui| {
+                    cancel = ui.button("Cancel").clicked();
+                    submit |= ui.add_enabled(ready, egui::Button::new(confirm)).clicked();
+                });
+            });
+        if cancel || response.should_close() {
+            return;
+        }
+        if submit {
+            let operation = match prompt {
+                Prompt::New { parent, name } => Operation::NewFolder { parent, name },
+                Prompt::Rename { path, name } => Operation::Rename { path, name },
+                Prompt::Recycle { paths, .. } => Operation::Recycle { paths },
+                Prompt::CopyDrop { paths, destination } => Operation::Transfer {
+                    paths,
+                    destination,
+                    cut: false,
+                },
+            };
+            self.operate(operation, true);
+        } else {
+            self.prompt = Some(prompt);
+        }
+    }
+}
+
+enum ListIntent {
+    Select(PathBuf, bool, bool),
+    Open(Entry),
+    NewTab(PathBuf),
+    Menu(PathBuf, Action),
+}
+
+fn action_icon(action: Action) -> Icon {
+    match action {
+        Action::Open => Icon::Open,
+        Action::NewFolder => Icon::Plus,
+        Action::Cut => Icon::Extract,
+        Action::Copy => Icon::Copy,
+        Action::Paste => Icon::Add,
+        Action::Rename => Icon::Edit,
+        Action::Recycle => Icon::Trash,
+        Action::Properties => Icon::Info,
+    }
+}
+
+#[derive(Clone, Copy)]
+struct Columns([f32; 5]);
+
+impl Columns {
+    fn for_width(width: f32) -> Self {
+        // Keep the unit visible beside sizes even with the preview docked.
+        let details = (width * 0.60)
+            .clamp(340.0, 405.0)
+            .min((width - 145.0).max(0.0));
+        let name = width - details;
+        Self([
+            0.0,
+            name,
+            name + details * 0.41,
+            name + details * 0.71,
+            width,
+        ])
+    }
+
+    fn get(self, rect: Rect, index: usize) -> Rect {
+        Rect::from_min_max(
+            pos2(rect.left() + self.0[index], rect.top()),
+            pos2(rect.left() + self.0[index + 1], rect.bottom()),
+        )
+    }
+}
+
+fn list_header(ui: &mut Ui, columns: Columns, sort: Sort) -> Option<Column> {
+    let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 29.0), Sense::hover());
+    ui.painter().rect_filled(rect, 5.0, colors().surface);
+    let mut clicked = None;
+    for (index, column) in Column::ALL.into_iter().enumerate() {
+        let cell = columns.get(rect, index);
+        let response = ui.interact(cell, ui.id().with(("filewiz-sort", index)), Sense::click());
+        response.widget_info(|| {
+            egui::WidgetInfo::labeled(egui::WidgetType::Button, true, column.label())
+        });
+        if response.hovered() || response.has_focus() {
+            ui.painter().rect_filled(cell, 4.0, colors().active);
+        }
+        let sorted = column == sort.column;
+        let title = if sorted {
+            format!(
+                "{} {}",
+                column.label(),
+                if sort.ascending { "↑" } else { "↓" }
+            )
+        } else {
+            column.label().to_owned()
+        };
+        cell_text(
+            ui,
+            cell,
+            &title,
+            10.0,
+            if sorted {
+                colors().accent
+            } else {
+                colors().muted
+            },
+            true,
+        );
+        if response.clicked() {
+            clicked = Some(column);
+        }
+    }
+    clicked
+}
+
+fn file_row(
+    ui: &mut Ui,
+    row: &Row,
+    columns: Columns,
+    index: usize,
+    selected: bool,
+    cursor: bool,
+    height: f32,
+) -> Response {
+    let width = ui.available_width();
+    let (rect, _) = ui.allocate_exact_size(vec2(width, height), Sense::hover());
+    let response = ui.interact(rect, ui.id().with(&row.entry.path), Sense::click());
+    response.widget_info(|| {
+        egui::WidgetInfo::labeled(egui::WidgetType::Button, true, &row.entry.label)
+    });
+    if selected || response.hovered() || index.is_multiple_of(2) {
+        let fill = if selected || response.hovered() {
+            colors().active
+        } else {
+            colors().surface
+        };
+        ui.painter().rect_filled(rect, 5.0, fill);
+    }
+    if selected || cursor || response.has_focus() {
+        ui.painter().vline(
+            rect.left() + 1.0,
+            rect.top() + 5.0..=rect.bottom() - 5.0,
+            Stroke::new(2.0_f32, colors().accent),
+        );
+    }
+    let folder = row.entry.kind == Kind::Folder;
+    let (icon, color) = if folder {
+        (Icon::Folder, colors().accent)
+    } else {
+        (file_icon(&row.entry.path), colors().accent)
+    };
+    paint_icon(ui, pos2(rect.left() + 18.0, rect.center().y), icon, color);
+    cell_text(
+        ui,
+        columns.get(rect, 0),
+        &row.entry.label,
+        34.0,
+        colors().text,
+        false,
+    );
+    cell_text(
+        ui,
+        columns.get(rect, 1),
+        &row.modified_label,
+        10.0,
+        colors().muted,
+        false,
+    );
+    cell_text(
+        ui,
+        columns.get(rect, 2),
+        &row.file_type,
+        10.0,
+        colors().muted,
+        false,
+    );
+    if !folder {
+        cell_text(
+            ui,
+            columns.get(rect, 3),
+            &byte_size(row.bytes),
+            10.0,
+            colors().muted,
+            false,
+        );
+    }
+    response.on_hover_text(&row.entry.label)
+}
+
+fn cell_text(ui: &Ui, cell: Rect, text: &str, inset: f32, color: Color32, heading: bool) {
+    let clip = Rect::from_min_max(
+        pos2(cell.left() + inset, cell.top()),
+        pos2(cell.right() - 6.0, cell.bottom()),
+    );
+    if clip.width() <= 0.0 {
+        return;
+    }
+    let font = fonts::font(
+        ui.ctx(),
+        12.0,
+        if heading {
+            fonts::LABEL
+        } else {
+            fonts::REGULAR
+        },
+    );
+    let job = egui::text::LayoutJob {
+        text: text.to_owned(),
+        sections: vec![egui::text::LayoutSection {
+            leading_space: 0.0,
+            byte_range: 0..text.len(),
+            format: egui::TextFormat {
+                font_id: font,
+                color,
+                ..Default::default()
+            },
+        }],
+        wrap: egui::text::TextWrapping {
+            max_width: clip.width(),
+            max_rows: 1,
+            break_anywhere: true,
+            ..Default::default()
+        },
+        ..Default::default()
+    };
+    let painter = ui.painter().with_clip_rect(clip);
+    let galley = painter.layout_job(job);
+    painter.galley(
+        pos2(clip.left(), clip.center().y - galley.size().y / 2.0),
+        galley,
+        color,
+    );
+}
+
+fn path_label(path: &Path) -> std::borrow::Cow<'_, str> {
+    path.file_name()
+        .unwrap_or(path.as_os_str())
+        .to_string_lossy()
+}
+
+fn file_icon(path: &Path) -> Icon {
+    match path
+        .extension()
+        .and_then(|extension| extension.to_str())
+        .unwrap_or("")
+        .to_ascii_lowercase()
+        .as_str()
+    {
+        "rs" | "js" | "ts" | "py" | "ps1" | "json" | "toml" | "yml" | "html" | "css" => Icon::Code,
+        "bmp" | "png" | "jpg" | "jpeg" | "webp" | "gif" => Icon::Image,
+        "mp4" | "mkv" | "mov" => Icon::Video,
+        "mp3" | "wav" | "flac" => Icon::Audio,
+        "zip" | "7z" | "gz" | "tar" | "rar" => Icon::Archive,
+        "exe" | "msi" => Icon::Application,
+        "csv" | "xls" | "xlsx" => Icon::Table,
+        "txt" | "md" | "pdf" | "doc" | "docx" => Icon::Document,
+        _ => Icon::File,
+    }
+}
+
+fn panel(fill: Color32, margin: i8) -> egui::Frame {
+    egui::Frame::new()
+        .fill(fill)
+        .inner_margin(egui::Margin::same(margin))
+        .stroke(Stroke::new(1.0_f32, colors().line))
+}
+
+fn paint_icon(ui: &Ui, at: egui::Pos2, icon: Icon, color: Color32) {
+    icons::paint(
+        ui.painter(),
+        Rect::from_center_size(at, vec2(17.0, 17.0)),
+        icon,
+        color,
+        color,
+    );
+}
+
+fn click_area(ui: &mut Ui, size: egui::Vec2, label: &str, enabled: bool) -> Response {
+    ui.add_enabled_ui(enabled, |ui| {
+        let (_, response) = ui.allocate_exact_size(size, Sense::click());
+        response
+            .widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, enabled, label));
+        response
+    })
+    .inner
+}
+
+fn icon_button(ui: &mut Ui, icon: Icon, label: &str, enabled: bool, size: f32) -> Response {
+    let response = click_area(ui, vec2(size, size), label, enabled);
+    if response.hovered() || response.has_focus() {
+        ui.painter()
+            .rect_filled(response.rect, 6.0, colors().active);
+    }
+    let color = if enabled {
+        colors().text
+    } else {
+        colors().muted.gamma_multiply(0.55)
+    };
+    paint_icon(ui, response.rect.center(), icon, color);
+    response.on_hover_text(label).on_disabled_hover_text(label)
+}
+
+fn labeled_button(ui: &mut Ui, icon: Icon, label: &str, enabled: bool, selected: bool) -> Response {
+    let side = ui.layout().main_dir() == egui::Direction::TopDown;
+    let font = fonts::font(ui.ctx(), 12.0, fonts::LABEL);
+    let width = if side {
+        ui.available_width()
+    } else {
+        ui.painter()
+            .layout_no_wrap(label.to_string(), font.clone(), colors().text)
+            .size()
+            .x
+            + 41.0
+    };
+    let response = click_area(ui, vec2(width, 31.0), label, enabled);
+    if selected || response.hovered() || response.has_focus() {
+        ui.painter()
+            .rect_filled(response.rect, 6.0, colors().active);
+    }
+    let color = if enabled {
+        colors().text
+    } else {
+        colors().muted.gamma_multiply(0.55)
+    };
+    let rect = response.rect;
+    paint_icon(
+        ui,
+        pos2(rect.left() + 16.0, rect.center().y),
+        icon,
+        if side { colors().accent } else { color },
+    );
+    cell_text(ui, rect, label, 30.0, color, true);
+    response
+}
