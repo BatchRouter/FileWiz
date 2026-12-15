@@ -41,3 +41,8 @@ cargo build --release --locked
 Run `target\release\filewiz.exe` after building.
 
 FileWiz is an Apache-2.0 project from [BatchRouter](https://batchrouter.com). See [LICENSE](LICENSE) and [NOTICE](NOTICE).
+
+
+## Contributing
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) for the branch and checks. Use [SECURITY.md](SECURITY.md) for private vulnerability reports.
