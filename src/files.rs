@@ -60,6 +60,7 @@ pub fn run(path: PathBuf) -> Result<(), String> {
                 verify || fixture,
             )?;
             browser.probe = probe;
+            browser.border = wiz_ui::WindowBorder::install(cc);
             Ok(Box::new(browser))
         }),
     )
@@ -160,6 +161,7 @@ enum Prompt {
 }
 
 struct Browser {
+    border: Option<wiz_ui::WindowBorder>,
     tabs: Vec<Tab>,
     prefs: preferences::Preferences,
     preview: preview::Preview,
@@ -192,6 +194,7 @@ impl Browser {
         clipboard_keys::attach(owner);
         let prefs = preferences::Preferences::load(verify);
         Ok(Self {
+            border: None,
             tabs: vec![Tab::new(0, path, prefs.show_hidden, Sort::default())],
             prefs,
             preview: preview::Preview::default(),
@@ -666,6 +669,9 @@ impl Browser {
 
 impl eframe::App for Browser {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        if let Some(border) = &mut self.border {
+            border.update(ui.ctx());
+        }
         self.poll();
         if !self.settings_open {
             self.receive_drop(ui.ctx());
