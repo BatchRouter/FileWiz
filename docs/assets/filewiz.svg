@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64">
+  <defs>
+    <linearGradient id="filewiz-tile" x1="6" y1="3" x2="53" y2="62" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#a6efd2"/>
+      <stop offset=".52" stop-color="#78e7bb"/>
+      <stop offset="1" stop-color="#69caa4"/>
+    </linearGradient>
+  </defs>
+  <rect x="2" y="2" width="60" height="60" rx="15" fill="url(#filewiz-tile)"/>
+  <rect x="3" y="3" width="58" height="58" rx="14" fill="none" stroke="#fff" stroke-opacity=".33"/>
+  <g color="#101818" fill="none" stroke="currentColor" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M16 20h12l5 5h11a4 4 0 0 1 4 4v15a4 4 0 0 1-4 4H20a4 4 0 0 1-4-4V20Z"/>
+    <path d="M16 32h32"/>
+  </g>
+</svg>
