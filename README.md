@@ -1,18 +1,49 @@
-# FileWiz
+<h1><img src=".github/wiz-mark.svg" width="42" height="42" alt=""> FileWiz</h1>
 
-FileWiz is a native Windows file manager with tabs, file previews, and familiar keyboard shortcuts. It runs on its own and can also open folders from the ShellWiz desktop.
+Open folders in tabs, preview files, and stay on the keyboard in this Windows file manager.
 
-## Run the portable release
+## Install
 
-Download a Windows ZIP from [Releases](https://github.com/BatchRouter/FileWiz/releases), extract it, and open `FileWiz.exe`. Double-clicking the executable opens your home folder. To start in a different folder, pass it on the command line.
+**Windows 11 x64 · v0.1.0 preview**
+
+Run in PowerShell from the folder where you want the preview files.
+
+```powershell
+& {
+    $ErrorActionPreference = 'Stop'
+    $folder = (New-Item -ItemType Directory ('FileWiz-v0.1.0-' + [guid]::NewGuid().ToString('N').Substring(0, 8))).FullName
+    $zip = Join-Path $folder 'FileWiz-windows-x64.zip'
+    Invoke-WebRequest 'https://github.com/BatchRouter/FileWiz/releases/download/v0.1.0/FileWiz-windows-x64.zip' -UseBasicParsing -OutFile $zip
+    $expected = '97aaf18429235981af7510601ba83f797f708a7b4febd96a16e05c696feed79e'
+    if ((Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash -ne $expected) { throw 'ZIP checksum mismatch' }
+    Expand-Archive -LiteralPath $zip -DestinationPath $folder
+    & (Join-Path $folder 'FileWiz.exe')
+}
+```
+
+This is the portable preview. Open FileWiz.exe again from the extracted folder. Double-clicking it starts in your home folder. Favorites and view preferences live in %LOCALAPPDATA%\FileWiz. [Download ZIP](https://github.com/BatchRouter/FileWiz/releases/download/v0.1.0/FileWiz-windows-x64.zip) · [SHA-256 manifest](https://github.com/BatchRouter/FileWiz/releases/download/v0.1.0/SHA256SUMS)
+
+[Website](https://batchrouter.github.io/FileWiz/) · [Downloads](https://github.com/BatchRouter/FileWiz/releases) · [Docs](https://batchrouter.github.io/FileWiz/#quick-start) · [Contribute](CONTRIBUTING.md)
+
+![Tabbed folders with a sortable file list and a document preview](docs/assets/app-preview.svg)
+
+Illustrated preview of FileWiz’s tabs and preview pane.
+
+<a id="run-the-portable-release"></a>
+
+## Quick start
+
+From the extracted folder, open your Downloads directly.
 
 ```powershell
 .\FileWiz.exe "$env:USERPROFILE\Downloads"
 ```
 
-Favorites and view preferences are stored under `%LOCALAPPDATA%\FileWiz`.
+Open another tab with **Ctrl+T**. Press **Alt+P** to preview a selected file.
 
-## Browse and manage files
+<a id="browse-and-manage-files"></a>
+
+## Features
 
 - Open several folders in tabs with independent Back and Forward history.
 - Jump to Windows places, drives, and pinned folders. Name filters apply to the current folder.
@@ -41,7 +72,6 @@ cargo build --release --locked
 Run `target\release\filewiz.exe` after building.
 
 FileWiz is an Apache-2.0 project from [BatchRouter](https://batchrouter.com). See [LICENSE](LICENSE) and [NOTICE](NOTICE).
-
 
 ## Contributing
 
