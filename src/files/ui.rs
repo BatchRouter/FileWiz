@@ -32,38 +32,38 @@ impl Browser {
             });
         });
         egui::Panel::top("filewiz-navigation")
-            .frame(panel(colors().panel, 8))
+            .frame(panel(colors().panel, 9))
             .show_inside(ui, |ui| self.navigation_bar(ui));
         egui::Panel::top("filewiz-actions")
-            .frame(panel(colors().bg, 6))
+            .frame(panel(colors().bg, 7))
             .show_inside(ui, |ui| self.actions_bar(ui));
         egui::Panel::bottom("filewiz-status")
-            .frame(panel(colors().bg, 7))
+            .frame(panel(colors().bg, 8))
             .show_inside(ui, |ui| self.status_bar(ui));
         egui::Panel::left("filewiz-places")
             .exact_size(165.0)
             .resizable(false)
-            .frame(panel(colors().bg, 11))
+            .frame(panel(colors().bg, 12))
             .show_inside(ui, |ui| self.sidebar(ui));
         if self.prefs.show_preview {
             if ui.available_width() >= 680.0 {
                 let width = (ui.available_width() * 0.34).clamp(240.0, 320.0);
                 egui::Panel::right("filewiz-preview")
                     .exact_size(width)
-                    .frame(panel(colors().bg, 11))
+                    .frame(panel(colors().bg, 12))
                     .show_inside(ui, |ui| self.preview_pane(ui));
             } else {
                 let height = (ui.available_height() * 0.42).clamp(95.0, 200.0);
                 egui::Panel::bottom("filewiz-preview-bottom")
                     .exact_size(height)
-                    .frame(panel(colors().bg, 9))
+                    .frame(panel(colors().bg, 10))
                     .show_inside(ui, |ui| self.preview_pane(ui));
             }
         } else {
             self.preview.hide();
         }
         egui::CentralPanel::default()
-            .frame(panel(colors().panel, 13))
+            .frame(panel(colors().panel, 14))
             .show_inside(ui, |ui| self.listing(ui));
         self.show_prompt(ui.ctx());
         self.show_settings(ui.ctx());
@@ -589,10 +589,12 @@ impl Browser {
         let tab = self.tab();
         let summary = match &tab.listing {
             Some(listing) => {
+                let folders = listing.folders;
+                let files = listing.rows.len() - folders;
                 let mut summary = format!(
-                    "{} folders  ·  {} files",
-                    listing.folders,
-                    listing.rows.len() - listing.folders
+                    "{folders} {}  ·  {files} {}",
+                    if folders == 1 { "folder" } else { "folders" },
+                    if files == 1 { "file" } else { "files" },
                 );
                 if !tab.selection.is_empty() {
                     summary.push_str(&format!("  ·  {} selected", tab.selection.len()));
@@ -966,10 +968,10 @@ fn file_icon(path: &Path) -> Icon {
 }
 
 fn panel(fill: Color32, margin: i8) -> egui::Frame {
+    // Panel draws its inward divider. Leave the rounded perimeter to the OS.
     egui::Frame::new()
         .fill(fill)
         .inner_margin(egui::Margin::same(margin))
-        .stroke(Stroke::new(1.0_f32, colors().line))
 }
 
 fn paint_icon(ui: &Ui, at: egui::Pos2, icon: Icon, color: Color32) {
