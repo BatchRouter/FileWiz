@@ -153,3 +153,62 @@ pre:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .app-preview figcaption { display: flex; justify-content: space-between; gap: .35rem 1rem; flex-wrap: wrap; margin-top: .65rem; color: var(--muted); font-size: .85rem; }
 .app-preview figcaption a { font-weight: 600; color: var(--accent); }
 #usage > .terminal { margin: 1.5rem 0; max-width: 48rem; }
+
+/* ExeWiz installer */
+.ewz-panel {
+  --ewz-accent: var(--accent, var(--mint));
+  min-width: 0;
+  display: grid;
+  justify-items: start;
+  gap: .55rem;
+  margin-block: 1.15rem;
+  padding: clamp(.85rem, 2vw, 1.2rem);
+  border: 1px solid var(--line, #36525b);
+  border-inline-start: 3px solid var(--ewz-accent);
+  border-radius: .55rem;
+  background: color-mix(in srgb, var(--panel), var(--ewz-accent) 4%);
+}
+
+.ewz-panel .ewz-download {
+  gap: .55rem;
+  min-height: 2.75rem;
+  max-width: 100%;
+  text-align: center;
+}
+
+.ewz-download .ewz-extension {
+  flex: none;
+  padding: .08rem .36rem;
+  border-radius: .24rem;
+  background: #0002;
+  font: 650 .77rem/1.35 ui-monospace, monospace;
+}
+
+.ewz-panel p {
+  margin: 0;
+  max-width: 76ch;
+  color: var(--muted, var(--soft));
+  font-size: .88rem;
+  line-height: 1.5;
+}
+
+.ewz-panel .ewz-platforms {
+  color: inherit;
+  font-weight: 650;
+}
+
+.ewz-panel p a {
+  color: var(--ewz-accent);
+  text-decoration: underline;
+  text-underline-offset: .18em;
+}
+
+.ewz-panel + :is(.hero-actions, .actions) {
+  margin-top: .75rem;
+}
+
+.hero-copy .ewz-alternative {
+  color: var(--accent, var(--mint));
+  text-decoration: underline;
+  text-underline-offset: .18em;
+}
