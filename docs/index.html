@@ -12,19 +12,31 @@
   <meta property="og:title" content="FileWiz | Windows 11 preview">
   <meta property="og:description" content="A native Windows file manager with tabs, quick filename filtering and a built-in preview. Use it on its own or open a folder from ShellWiz.">
   <meta property="og:url" content="https://batchrouter.github.io/FileWiz/">
+  <link rel="icon" type="image/svg+xml" href="./assets/filewiz.svg">
+  <!-- wiz:assets -->
+  <link rel="stylesheet" href="./assets/wiz-shell.css">
+  <link rel="stylesheet" href="./assets/wiz-analytics.css">
+  <script defer src="./assets/wiz-analytics.js" data-measurement-id="G-6HKJ3SD5HG"></script>
+  <!-- /wiz:assets -->
 </head>
 <body>
-  <a class="skip" href="#main">Skip to content</a>
-  <header>
-    <nav class="frame nav" aria-label="Main navigation">
-      <a class="brand" href="index.html"><span class="mark" aria-hidden="true"></span>FileWiz</a>
-      <div class="nav-links">
-        <a href="#quick-start">Quick start</a>
+  <!-- wiz:header -->
+  <header class="wiz-chrome wiz-header" data-wiz-product="filewiz">
+    <a class="wiz-skip" href="#main">Skip to content</a>
+    <nav class="wiz-frame wiz-nav" aria-label="Main navigation">
+      <a class="wiz-brand" href="./">
+        <img src="./assets/filewiz.svg" width="32" height="32" alt="">
+        <span>FileWiz</span>
+      </a>
+      <div class="wiz-nav-links">
         <a href="https://batchrouter.github.io/StartWiz/#downloads">Wiz tools</a>
+        <a href="https://github.com/BatchRouter/FileWiz#readme">Docs</a>
         <a href="https://github.com/BatchRouter/FileWiz">GitHub</a>
+        <a class="wiz-action" href="#quick-start">Quick start</a>
       </div>
     </nav>
   </header>
+  <!-- /wiz:header -->
   <main id="main" tabindex="-1">
     <section class="hero" aria-labelledby="page-title">
       <div class="frame hero-grid">
@@ -37,19 +49,12 @@
             <a href="https://github.com/BatchRouter/FileWiz/releases/tag/v0.1.0">Release notes</a>
           </div>
         </div>
-        <figure>
-          <div class="mock" aria-hidden="true">
-            <div class="mock-head"><i>▣</i><strong>FileWiz</strong><span>Details view</span></div>
-            <div class="mock-tabs"><span class="tab-active">Workshop</span><span>Downloads</span><span>+</span></div>
-            <div class="mock-path"><span>‹</span><span>↑</span><span>Home / Workshop</span></div>
-            <div class="mock-main">
-              <div class="mock-places"><small class="mock-header-text">PLACES</small><span>Home</span><span class="mock-selected">Workshop</span><span>Downloads</span></div>
-              <div class="mock-files"><small class="mock-header-text">NAME</small><span class="mock-file mock-selected">Plan.txt</span><span class="mock-file">Reference.png</span><span class="mock-file">Supplies.csv</span><span class="mock-file">Notes.md</span></div>
-              <div class="mock-preview"><small class="mock-header-text">PREVIEW</small><p class="preview-filename">Plan.txt</p><p>Workshop plan<br>1. Review layout<br>2. Gather supplies</p></div>
-            </div>
-            <div class="mock-foot">4 items <span>·</span> 1 selected</div>
-          </div><figcaption>Illustrated layout with example files.</figcaption>
-        </figure>
+        <figure class="app-preview">
+        <a href="assets/app-preview.svg" aria-label="View the full FileWiz desktop illustration">
+          <img src="assets/app-preview.svg" width="900" height="544" alt="Browse folder tabs and preview a selected file." fetchpriority="high">
+        </a>
+        <figcaption>Illustration with sample files. <a href="assets/app-preview.svg">View full size</a></figcaption>
+      </figure>
       </div>
     </section>
     <div class="frame">
@@ -93,11 +98,47 @@
       </section>
     </div>
   </main>
-  <footer>
-    <div class="frame footer-line">
-      <p>FileWiz is part of the Wiz family from <a href="https://batchrouter.com">BatchRouter</a>.</p>
-      <p><a href="https://batchrouter.github.io/StartWiz/#downloads">More Wiz tools</a> · <a href="https://github.com/BatchRouter/FileWiz">Source</a></p>
+  <!-- wiz:footer -->
+  <footer class="wiz-chrome wiz-footer" data-wiz-product="filewiz">
+    <div class="wiz-frame wiz-footer-inner">
+      <div class="wiz-footer-identity">
+        <a class="wiz-footer-home" href="https://batchrouter.github.io/StartWiz/#downloads">Wiz tools</a>
+        <p>Made by <a href="https://batchrouter.com">BatchRouter</a></p>
+      </div>
+      <div class="wiz-footer-nav">
+        <nav aria-label="Wiz projects">
+          <ul class="wiz-footer-list" role="list">
+            <li><a href="https://batchrouter.github.io/StartWiz/">StartWiz</a></li>
+            <li><a href="https://batchrouter.github.io/SpaceWiz/">SpaceWiz</a></li>
+            <li><a href="https://batchrouter.github.io/SearchWiz/">SearchWiz</a></li>
+            <li><a href="https://batchrouter.github.io/CopyWiz/">CopyWiz</a></li>
+            <li><a href="https://batchrouter.github.io/ZipWiz/">ZipWiz</a></li>
+            <li><a href="https://batchrouter.github.io/McpWiz/">McpWiz</a></li>
+            <li><a href="https://batchrouter.github.io/CoreWiz/">CoreWiz</a></li>
+            <li><a href="https://batchrouter.github.io/DiskWiz/">DiskWiz</a></li>
+            <li><a href="https://batchrouter.github.io/ApiWiz/">ApiWiz</a></li>
+            <li><a href="https://batchrouter.github.io/GrepWiz/">GrepWiz</a></li>
+            <li><a href="https://batchrouter.github.io/HashWiz/">HashWiz</a></li>
+            <li><a href="https://batchrouter.github.io/WatchWiz/">WatchWiz</a></li>
+            <li><a href="https://batchrouter.github.io/BenchWiz/">BenchWiz</a></li>
+            <li><a href="https://batchrouter.github.io/DocWiz/">DocWiz</a></li>
+            <li><a href="https://batchrouter.github.io/ShellWiz/">ShellWiz</a></li>
+            <li><a href="https://batchrouter.github.io/FileWiz/" aria-current="page">FileWiz</a></li>
+            <li><a href="https://batchrouter.github.io/KeyWiz/">KeyWiz</a></li>
+            <li><a href="https://batchrouter.github.io/DesignWiz/">DesignWiz</a></li>
+          </ul>
+        </nav>
+        <nav class="wiz-project-links" aria-label="Project links">
+          <ul class="wiz-footer-list" role="list">
+            <li><a href="https://github.com/BatchRouter/FileWiz">Source</a></li>
+            <li><a href="https://github.com/BatchRouter/FileWiz/issues">Report an issue</a></li>
+            <li><a href="https://github.com/BatchRouter/FileWiz/blob/main/LICENSE">License</a></li>
+            <li><a href="./sitemap.xml">Sitemap</a></li>
+          </ul>
+        </nav>
+      </div>
     </div>
   </footer>
+  <!-- /wiz:footer -->
 </body>
 </html>
