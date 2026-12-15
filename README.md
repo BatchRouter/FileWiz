@@ -25,9 +25,9 @@ This is the portable preview. Open FileWiz.exe again from the extracted folder. 
 
 [Website](https://batchrouter.github.io/FileWiz/) · [Downloads](https://github.com/BatchRouter/FileWiz/releases) · [Docs](https://batchrouter.github.io/FileWiz/#quick-start) · [Contribute](CONTRIBUTING.md)
 
-![Tabbed folders with a sortable file list and a document preview](docs/assets/app-preview.svg)
+![FileWiz with two open tabs and a selected image in the preview pane](docs/assets/app-preview.png)
 
-Illustrated preview of FileWiz’s tabs and preview pane.
+Previewing an image in a sample folder.
 
 <a id="run-the-portable-release"></a>
 
