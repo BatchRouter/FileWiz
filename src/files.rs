@@ -173,6 +173,8 @@ struct Browser {
     prompt: Option<Prompt>,
     prompt_focus: bool,
     status: Option<(String, bool)>,
+    settings_open: bool,
+    settings: wiz_ui::settings::SettingsState,
     requests: Sender<Request>,
     events: Receiver<Event>,
     captured: Option<bool>,
@@ -186,7 +188,7 @@ impl Browser {
         ctx: &egui::Context,
         verify: bool,
     ) -> std::io::Result<Self> {
-        let (requests, events) = model::worker(owner, ctx)?;
+        let (requests, events) = model::worker(owner, ctx, verify.then(|| path.clone()))?;
         clipboard_keys::attach(owner);
         let prefs = preferences::Preferences::load(verify);
         Ok(Self {
@@ -207,6 +209,8 @@ impl Browser {
             prompt: None,
             prompt_focus: false,
             status: None,
+            settings_open: false,
+            settings: wiz_ui::settings::SettingsState::default(),
             requests,
             events,
             captured: None,
@@ -569,7 +573,16 @@ impl Browser {
         let clipboard_shortcut = clipboard_keys::take(ctx);
         let address = egui::Id::new(ADDRESS_ID);
         let filter = egui::Id::new(FILTER_ID);
-        if self.prompt.is_some() || editing_before || Self::text_focused(ctx) {
+        if self.prompt.is_none()
+            && !self.settings_open
+            && ctx.input_mut(|input| input.consume_key(Modifiers::CTRL, Key::Comma))
+        {
+            self.settings_open = true;
+            ctx.request_repaint();
+            return;
+        }
+        if self.prompt.is_some() || self.settings_open || editing_before || Self::text_focused(ctx)
+        {
             return;
         }
         let press = |mods, key| {
@@ -654,8 +667,10 @@ impl Browser {
 impl eframe::App for Browser {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         self.poll();
-        self.receive_drop(ui.ctx());
-        let editing = Self::text_focused(ui.ctx()) || self.prompt.is_some();
+        if !self.settings_open {
+            self.receive_drop(ui.ctx());
+        }
+        let editing = Self::text_focused(ui.ctx()) || self.prompt.is_some() || self.settings_open;
         self.render(ui);
         self.keyboard(ui.ctx(), editing);
         if let Some(mut probe) = self.probe.take() {

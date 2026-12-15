@@ -37,9 +37,9 @@ mod art {
 
 pub fn configure_ui(ctx: &eframe::egui::Context, isolated: bool) {
     if isolated {
-        wiz_ui::configure_product_local(ctx, wiz_ui::Product::CoreWiz);
+        wiz_ui::configure_product_local(ctx, wiz_ui::Product::FileWiz);
     } else {
-        wiz_ui::configure_product(ctx, wiz_ui::Product::CoreWiz);
+        wiz_ui::configure_product(ctx, wiz_ui::Product::FileWiz);
     }
 }
 
