@@ -1,6 +1,6 @@
 [package]
 name = "filewiz"
-version = "0.1.1"
+version = "0.1.2"
 edition = "2024"
 rust-version = "1.92"
 default-run = "filewiz"
@@ -16,7 +16,7 @@ categories = ["filesystem", "gui"]
 
 [dependencies]
 eframe = { version = "0.34.3", default-features = false, features = ["default_fonts", "glow", "accesskit"] }
-wiz-ui = { git = "https://github.com/BatchRouter/CoreWiz.git", rev = "f94ec10e1997fcc1761ece303c0a53abfaa4f96d" }
+wiz-ui = { git = "https://github.com/BatchRouter/CoreWiz.git", rev = "f0d560a65992b2117b7525a9a88bfa2523e6e41b" }
 image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
 png = "0.18"
 raw-window-handle = "0.6"

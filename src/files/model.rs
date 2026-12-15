@@ -320,6 +320,7 @@ pub(super) enum Event {
 pub(super) fn worker(
     owner: isize,
     ctx: &egui::Context,
+    fixture: Option<PathBuf>,
 ) -> std::io::Result<(Sender<Request>, Receiver<Event>)> {
     let (requests, jobs) = mpsc::channel();
     let (updates, events) = mpsc::channel();
@@ -327,13 +328,25 @@ pub(super) fn worker(
     thread::Builder::new()
         .name("filewiz-worker".into())
         .spawn(move || {
-            if updates
-                .send(Event::Places {
-                    places: catalog::places(),
-                    drives: drives(),
-                })
-                .is_err()
-            {
+            let (places, drives) = if let Some(root) = fixture {
+                let places = ["Workspace", "Documents", "Images"]
+                    .into_iter()
+                    .map(|label| Entry {
+                        label: label.to_owned(),
+                        path: if label == "Workspace" {
+                            root.clone()
+                        } else {
+                            root.join(label)
+                        },
+                        kind: Kind::Folder,
+                    })
+                    .filter(|entry| entry.path.is_dir())
+                    .collect();
+                (places, Vec::new())
+            } else {
+                (catalog::places(), drives())
+            };
+            if updates.send(Event::Places { places, drives }).is_err() {
                 return;
             }
             ctx.request_repaint();

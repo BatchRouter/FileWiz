@@ -2,7 +2,7 @@ use std::path::{Path, PathBuf};
 
 use eframe::egui::{self, Color32, Key, Rect, Response, Sense, Stroke, Ui, pos2, vec2};
 use wiz_ui::{
-    Product, fonts,
+    Button, Header, Product, fonts,
     icons::{self, Icon},
 };
 
@@ -12,7 +12,7 @@ use crate::catalog::{Entry, Kind};
 use crate::file_ops::Operation;
 
 fn colors() -> wiz_ui::Palette {
-    wiz_ui::theme::current(Product::CoreWiz)
+    wiz_ui::theme::current(Product::FileWiz)
 }
 const ALERT: Color32 = Color32::from_rgb(255, 178, 160);
 const ROW_HEIGHT: f32 = 31.0;
@@ -20,9 +20,17 @@ const COMPACT_ROW_HEIGHT: f32 = 24.0;
 
 impl Browser {
     pub(super) fn render(&mut self, ui: &mut Ui) {
-        egui::Panel::top("filewiz-tabs")
-            .frame(panel(colors().bg, 8))
-            .show_inside(ui, |ui| self.tab_bar(ui));
+        Header::new(Product::FileWiz).show_inside(ui, |bar| {
+            bar.leading(|ui| self.tab_bar(ui));
+            bar.trailing(|ui| {
+                if ui
+                    .add(Button::icon(Icon::Settings, "Settings (Ctrl+,)"))
+                    .clicked()
+                {
+                    self.settings_open = true;
+                }
+            });
+        });
         egui::Panel::top("filewiz-navigation")
             .frame(panel(colors().panel, 8))
             .show_inside(ui, |ui| self.navigation_bar(ui));
@@ -58,6 +66,7 @@ impl Browser {
             .frame(panel(colors().panel, 13))
             .show_inside(ui, |ui| self.listing(ui));
         self.show_prompt(ui.ctx());
+        self.show_settings(ui.ctx());
     }
 
     fn preview_pane(&mut self, ui: &mut Ui) {
@@ -74,13 +83,7 @@ impl Browser {
         let mut switch = None;
         let mut close = None;
         ui.horizontal(|ui| {
-            let (square, _) = ui.allocate_exact_size(vec2(29.0, 29.0), Sense::hover());
-            ui.painter()
-                .rect_filled(square.shrink(1.0), 7.0, colors().surface);
-            paint_icon(ui, square.center(), Icon::Folder, colors().accent);
-            ui.label(fonts::heading(ui.ctx(), "FileWiz").size(17.0));
-            ui.add_space(13.0);
-            let space = (ui.available_width() - 39.0).max(130.0);
+            let space = (ui.available_width() - 86.0).max(80.0);
             egui::ScrollArea::horizontal()
                 .id_salt("filewiz-tab-strip")
                 .max_width(space)
@@ -118,14 +121,12 @@ impl Browser {
                         }
                     });
                 });
-            if icon_button(
-                ui,
-                Icon::Plus,
-                "New tab (Ctrl+T)",
-                self.tabs.len() < MAX_TABS,
-                31.0,
-            )
-            .clicked()
+            if ui
+                .add_enabled(
+                    self.tabs.len() < MAX_TABS,
+                    Button::icon(Icon::Plus, "New tab (Ctrl+T)"),
+                )
+                .clicked()
             {
                 self.new_tab(self.tab().path.clone());
             }
@@ -135,6 +136,67 @@ impl Browser {
         } else if let Some(index) = switch {
             self.switch_tab(index);
         }
+    }
+
+    fn show_settings(&mut self, ctx: &egui::Context) {
+        use wiz_ui::settings::{SettingsPage, settings_card, settings_view};
+
+        if !self.settings_open {
+            return;
+        }
+        let mut state = std::mem::take(&mut self.settings);
+        const PAGES: &[SettingsPage<'_>] = &[
+            SettingsPage {
+                id: "appearance",
+                title: "Appearance",
+                keywords: &["preview pane", "compact rows", "density"],
+            },
+            SettingsPage {
+                id: "folders",
+                title: "Folders",
+                keywords: &["hidden items", "hidden files", "new window"],
+            },
+        ];
+        let dialog = egui::Modal::new(egui::Id::new("filewiz-settings")).show(ctx, |ui| {
+            ui.set_min_size(vec2(610.0, 390.0));
+            Header::new(Product::FileWiz).contents(ui, |bar| {
+                bar.leading(|ui| ui.label("Settings"));
+                bar.trailing(|ui| {
+                    if ui
+                        .add(Button::icon(Icon::Close, "Close settings (Esc)"))
+                        .clicked()
+                    {
+                        ui.close();
+                    }
+                });
+            });
+            settings_view(ui, &mut state, PAGES, |ui, id| match id {
+                "appearance" => settings_card(ui, "Folder view", None, |ui| {
+                    let preview =
+                        wiz_ui::switch(ui, &mut self.prefs.show_preview, "Preview pane (Alt+P)");
+                    let compact = wiz_ui::switch(ui, &mut self.prefs.compact, "Compact rows");
+                    if preview.changed() || compact.changed() {
+                        self.preserve_preferences();
+                    }
+                }),
+                "folders" => settings_card(ui, "Browsing", None, |ui| {
+                    if wiz_ui::switch(ui, &mut self.prefs.show_hidden, "Show hidden items")
+                        .changed()
+                    {
+                        self.update_hidden();
+                    }
+                    if ui
+                        .add(Button::secondary(Icon::Open, "New window (Ctrl+N)"))
+                        .clicked()
+                    {
+                        self.new_window();
+                    }
+                }),
+                _ => {}
+            });
+        });
+        self.settings = state;
+        self.settings_open = !dialog.should_close();
     }
 
     fn navigation_bar(&mut self, ui: &mut Ui) {
@@ -180,9 +242,19 @@ impl Browser {
             ui.add_space(6.0);
             let filter_width = 188.0;
             let address_width = (ui.available_width() - filter_width - 54.0).max(80.0);
+            // Render a portable fixture address in verification screenshots. Use the actual
+            // path for navigation so the probe can still exercise the file browser.
+            let mut fixture_address;
+            let value = if self.probe.is_some() {
+                let part = path_label(&self.tab().path);
+                fixture_address = format!("C:\\Wiz Demo\\{part}");
+                &mut fixture_address
+            } else {
+                &mut self.tab_mut().address
+            };
             let address = ui.add_sized(
                 [address_width, 32.0],
-                wiz_ui::text_edit(ui, &mut self.tab_mut().address)
+                wiz_ui::text_edit(ui, value)
                     .id(egui::Id::new(ADDRESS_ID))
                     .hint_text("Folder path"),
             );
@@ -228,36 +300,24 @@ impl Browser {
                 let enabled = action.enabled(count, available);
                 let tooltip = format!("{} ({})", action.label(), action.shortcut());
                 let response = if matches!(action, Action::NewFolder) || full {
-                    labeled_button(ui, action_icon(action), action.label(), enabled, false)
-                        .on_hover_text(&tooltip)
-                        .on_disabled_hover_text(&tooltip)
+                    ui.add_enabled(
+                        enabled,
+                        if matches!(action, Action::NewFolder) {
+                            Button::primary(action_icon(action), action.label())
+                        } else {
+                            Button::quiet(action_icon(action), action.label())
+                        },
+                    )
+                    .on_hover_text(&tooltip)
+                    .on_disabled_hover_text(&tooltip)
                 } else {
-                    icon_button(ui, action_icon(action), &tooltip, enabled, 32.0)
+                    ui.add_enabled(enabled, Button::icon(action_icon(action), &tooltip))
                 };
                 if response.clicked() {
                     clicked = Some(action);
                 }
             }
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                ui.menu_button("View", |ui| {
-                    ui.set_min_width(210.);
-                    if wiz_ui::checkbox(ui, &mut self.prefs.show_preview, "Preview pane (Alt+P)")
-                        .changed()
-                    {
-                        self.preserve_preferences();
-                    }
-                    if wiz_ui::checkbox(ui, &mut self.prefs.show_hidden, "Hidden items").changed() {
-                        self.update_hidden();
-                    }
-                    if wiz_ui::checkbox(ui, &mut self.prefs.compact, "Compact rows").changed() {
-                        self.preserve_preferences();
-                    }
-                    ui.separator();
-                    if ui.button("New window (Ctrl+N)").clicked() {
-                        self.new_window();
-                        ui.close();
-                    }
-                });
                 let path = self.tab().path.clone();
                 let pinned = self.prefs.is_favorite(&path);
                 let label = if pinned {
