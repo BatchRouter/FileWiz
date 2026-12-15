@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="en" data-product="filewiz">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>FileWiz | Windows 11 preview</title>
+  <meta name="description" content="A native Windows file manager with tabs, quick filename filtering and a built-in preview. Use it on its own or open a folder from ShellWiz.">
+  <link rel="canonical" href="https://batchrouter.github.io/FileWiz/">
+  <link rel="stylesheet" href="assets/product.css">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="FileWiz | Windows 11 preview">
+  <meta property="og:description" content="A native Windows file manager with tabs, quick filename filtering and a built-in preview. Use it on its own or open a folder from ShellWiz.">
+  <meta property="og:url" content="https://batchrouter.github.io/FileWiz/">
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+  <header>
+    <nav class="frame nav" aria-label="Main navigation">
+      <a class="brand" href="index.html"><span class="mark" aria-hidden="true"></span>FileWiz</a>
+      <div class="nav-links">
+        <a href="#quick-start">Quick start</a>
+        <a href="https://batchrouter.github.io/StartWiz/#downloads">Wiz tools</a>
+        <a href="https://github.com/BatchRouter/FileWiz">GitHub</a>
+      </div>
+    </nav>
+  </header>
+  <main id="main" tabindex="-1">
+    <section class="hero" aria-labelledby="page-title">
+      <div class="frame hero-grid">
+        <div class="hero-copy">
+          <p class="eyebrow">Windows 11 x64 · v0.1.0 preview</p>
+          <h1 id="page-title">Keep folders in view</h1>
+          <p>A native Windows file manager with tabs, quick filename filtering and a built-in preview. Use it on its own or open a folder from ShellWiz.</p>
+          <div class="actions">
+            <a class="button button-primary" href="https://github.com/BatchRouter/FileWiz/releases/download/v0.1.0/FileWiz-windows-x64.zip"><span aria-hidden="true">↓</span> Download Windows ZIP</a>
+            <a href="https://github.com/BatchRouter/FileWiz/releases/tag/v0.1.0">Release notes</a>
+          </div>
+        </div>
+        <figure>
+          <div class="mock" aria-hidden="true">
+            <div class="mock-head"><i>▣</i><strong>FileWiz</strong><span>Details view</span></div>
+            <div class="mock-tabs"><span class="tab-active">Workshop</span><span>Downloads</span><span>+</span></div>
+            <div class="mock-path"><span>‹</span><span>↑</span><span>Home / Workshop</span></div>
+            <div class="mock-main">
+              <div class="mock-places"><small class="mock-header-text">PLACES</small><span>Home</span><span class="mock-selected">Workshop</span><span>Downloads</span></div>
+              <div class="mock-files"><small class="mock-header-text">NAME</small><span class="mock-file mock-selected">Plan.txt</span><span class="mock-file">Reference.png</span><span class="mock-file">Supplies.csv</span><span class="mock-file">Notes.md</span></div>
+              <div class="mock-preview"><small class="mock-header-text">PREVIEW</small><p class="preview-filename">Plan.txt</p><p>Workshop plan<br>1. Review layout<br>2. Gather supplies</p></div>
+            </div>
+            <div class="mock-foot">4 items <span>·</span> 1 selected</div>
+          </div><figcaption>Illustrated layout with example files.</figcaption>
+        </figure>
+      </div>
+    </section>
+    <div class="frame">
+      <section class="section" aria-labelledby="features-title">
+        <h2 id="features-title">What FileWiz does</h2>
+        <div class="feature-grid">
+          <div class="feature-card"><span class="feature-glyph" aria-hidden="true">▤</span><h3>Open folders in tabs</h3><p>Keep independent back and forward history for each tab. Pin frequent folders and jump to familiar Windows locations.</p></div>
+          <div class="feature-card"><span class="feature-glyph" aria-hidden="true">⌕</span><h3>Filter and sort the current folder</h3><p>Filter by filename and sort details by name, type, modified date or size.</p></div>
+          <div class="feature-card"><span class="feature-glyph" aria-hidden="true">◧</span><h3>Preview supported files</h3><p>Open the preview pane to inspect local text, PNG and JPEG files. Size limits keep previews responsive.</p></div>
+        </div>
+      </section>
+      <section class="section" id="quick-start" aria-labelledby="quick-start-title">
+        <h2 id="quick-start-title">Quick start</h2>
+        <ol class="steps">
+          <li><strong>Extract the ZIP and open FileWiz.exe.</strong>The portable app opens your home folder. You can also pass a folder path from PowerShell.</li>
+          <li><strong>Use tabs and the address bar.</strong>Press <kbd>Ctrl</kbd> + <kbd>T</kbd> for a tab, <kbd>Ctrl</kbd> + <kbd>L</kbd> to type a location and <kbd>Ctrl</kbd> + <kbd>F</kbd> to filter the current folder.</li>
+          <li><strong>Try the preview and file actions.</strong>Press <kbd>Alt</kbd> + <kbd>P</kbd> to open the preview panel. Try rename, copy or paste in a scratch folder first.</li>
+        </ol>
+      </section>
+      <section class="section" aria-labelledby="detail-title">
+        <h2 id="detail-title">Browse with the keyboard</h2>
+        <p>Press <kbd>Alt</kbd> + <kbd>←</kbd> for Back, <kbd>Alt</kbd> + <kbd>→</kbd> for Forward and <kbd>Alt</kbd> + <kbd>↑</kbd> for the parent folder. Use <kbd>F2</kbd> to rename or <kbd>F5</kbd> to refresh.</p><pre tabindex="0"><code>.\FileWiz.exe "$env:USERPROFILE\Downloads"</code></pre>
+      </section>
+      <section class="section" id="preview" aria-labelledby="preview-title">
+        <h2 id="preview-title">Preview limits</h2>
+        <ul class="preview-notes">
+          <li><strong>File operations.</strong> FileWiz uses Windows handlers for copy, move and conflicts. A cancelled operation can leave some files already processed. Recycle requires confirmation and is restricted to regular items on local fixed drives.</li>
+          <li><strong>Folder listings.</strong> Large folders may have a partial listing. FileWiz reports this and applies filename filters to the items listed.</li>
+          <li><strong>Explorer features.</strong> This preview covers physical files and folders. Explorer namespaces, archive browsing, cloud status overlays and Explorer's full context menu are outside this preview.</li>
+        </ul>
+        <p>This Windows preview is unsigned. Compare the ZIP with the <a href="https://github.com/BatchRouter/FileWiz/releases/download/v0.1.0/SHA256SUMS">SHA-256 checksums</a> before extracting it.</p>
+        <p>See the <a href="https://github.com/BatchRouter/FileWiz#readme">source and build instructions</a> for more detail.</p>
+      </section>
+      <section class="section" aria-labelledby="related-title">
+        <h2 id="related-title">The Wiz family</h2>
+        <ul class="next-grid">
+          <li class="feature-card"><a href="https://github.com/BatchRouter/ShellWiz">ShellWiz</a><p>Open FileWiz from the desktop shell.</p></li>
+          <li class="feature-card"><a href="https://github.com/BatchRouter/KeyWiz">KeyWiz</a><p>Assign a shortcut to open FileWiz.</p></li>
+          <li class="feature-card"><a href="https://github.com/BatchRouter/DesignWiz">DesignWiz</a><p>Explore the common UI and palettes.</p></li>
+        </ul>
+      </section>
+    </div>
+  </main>
+  <footer>
+    <div class="frame footer-line">
+      <p>FileWiz is part of the Wiz family from <a href="https://batchrouter.com">BatchRouter</a>.</p>
+      <p><a href="https://batchrouter.github.io/StartWiz/#downloads">More Wiz tools</a> · <a href="https://github.com/BatchRouter/FileWiz">Source</a></p>
+    </div>
+  </footer>
+</body>
+</html>
