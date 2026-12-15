@@ -4,24 +4,24 @@ Open folders in tabs, preview files, and stay on the keyboard in this Windows fi
 
 ## Install
 
-**Windows 11 x64 · v0.1.1 preview**
+**Windows 11 x64 · v0.1.2 preview**
 
 Run in PowerShell from the folder where you want the preview files.
 
 ```powershell
 & {
     $ErrorActionPreference = 'Stop'
-    $folder = (New-Item -ItemType Directory ('FileWiz-v0.1.1-' + [guid]::NewGuid().ToString('N').Substring(0, 8))).FullName
+    $folder = (New-Item -ItemType Directory ('FileWiz-v0.1.2-' + [guid]::NewGuid().ToString('N').Substring(0, 8))).FullName
     $zip = Join-Path $folder 'FileWiz-windows-x64.zip'
-    Invoke-WebRequest 'https://github.com/BatchRouter/FileWiz/releases/download/v0.1.1/FileWiz-windows-x64.zip' -UseBasicParsing -OutFile $zip
-    $expected = '6c828f9e4d874861aff15696e0f6f8d96fa3225eb56f17645bb3eefa077335e7'
+    Invoke-WebRequest 'https://github.com/BatchRouter/FileWiz/releases/download/v0.1.2/FileWiz-windows-x64.zip' -UseBasicParsing -OutFile $zip
+    $expected = '6ce3153a479e14d9d661f7c8b0e0e262566c452481450b4d2bf8bfad6f5f065f'
     if ((Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash -ne $expected) { throw 'ZIP checksum mismatch' }
     Expand-Archive -LiteralPath $zip -DestinationPath $folder
     & (Join-Path $folder 'FileWiz.exe')
 }
 ```
 
-This is the portable preview. Open FileWiz.exe again from the extracted folder. Double-clicking it starts in your home folder. Favorites and view preferences live in %LOCALAPPDATA%\FileWiz. [Download ZIP](https://github.com/BatchRouter/FileWiz/releases/download/v0.1.1/FileWiz-windows-x64.zip) · [SHA-256 manifest](https://github.com/BatchRouter/FileWiz/releases/download/v0.1.1/SHA256SUMS)
+This is the portable preview. Open FileWiz.exe again from the extracted folder. Double-clicking it starts in your home folder. Favorites and view preferences live in %LOCALAPPDATA%\FileWiz. [Download ZIP](https://github.com/BatchRouter/FileWiz/releases/download/v0.1.2/FileWiz-windows-x64.zip) · [SHA-256 manifest](https://github.com/BatchRouter/FileWiz/releases/download/v0.1.2/SHA256SUMS)
 
 [Website](https://batchrouter.github.io/FileWiz/) · [Downloads](https://github.com/BatchRouter/FileWiz/releases) · [Docs](https://batchrouter.github.io/FileWiz/#quick-start) · [Contribute](CONTRIBUTING.md)
 
