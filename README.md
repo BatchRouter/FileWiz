@@ -4,13 +4,12 @@
 
 ## Install
 
-**[Download the universal installer for FileWiz (.ewz)](https://github.com/BatchRouter/StartWiz/releases/latest/download/FileWiz-Setup.ewz)**
+**[Download the universal installer for FileWiz (.ewz)](https://github.com/BatchRouter/StartWiz/releases/latest/download/StartWiz-Setup.ewz)**
 
 Windows 11 x64 only.
 
-Open the file with [ExeWiz](https://github.com/BatchRouter/ExeWiz). StartWiz opens with FileWiz selected and downloads it over the internet after you confirm. [Installer SHA-256 checksums](https://github.com/BatchRouter/StartWiz/releases/latest/download/SHA256SUMS)
+Open the file with [ExeWiz](https://batchrouter.github.io/ExeWiz/). StartWiz opens with FileWiz selected and downloads it over the internet after you confirm. [Installer SHA-256 checksums](https://github.com/BatchRouter/StartWiz/releases/latest/download/SHA256SUMS)
 
-[Download offline app (.ewz)](https://github.com/BatchRouter/StartWiz/releases/download/v0.3.0/FileWiz.ewz). Run the downloaded app with [ExeWiz 0.5.0](https://batchrouter.github.io/ExeWiz/#download). [Offline app SHA-256](https://github.com/BatchRouter/StartWiz/releases/download/v0.3.0/SHA256SUMS)
 
 ---
 
