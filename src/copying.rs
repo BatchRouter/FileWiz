@@ -89,6 +89,8 @@ pub struct Card {
     details: bool,
     /// The height that its own window has room for.
     fitted: f32,
+    /// Why it did not finish. It stays until the person closes it.
+    failure: Option<String>,
 }
 
 impl Default for Card {
@@ -98,6 +100,7 @@ impl Default for Card {
             speed: Speed::default(),
             details: true,
             fitted: WINDOW.y,
+            failure: None,
         }
     }
 }
@@ -113,21 +116,40 @@ impl Card {
         self.progress = Progress::default();
         self.speed = Speed::default();
         self.fitted = WINDOW.y;
+        self.failure = None;
         self.progress.clone()
     }
 
     /// Whether a copy has been running for long enough to be shown. Ask in every
     /// frame, because this also remembers how fast it goes.
     pub fn visible(&mut self, ctx: &egui::Context) -> bool {
+        let shown = self.follow_up();
+        if shown {
+            ctx.request_repaint_after(Duration::from_millis(100));
+        }
+        shown
+    }
+
+    /// Like [`Self::visible`], for a program that has no window yet. Ask about
+    /// ten times a second.
+    pub fn follow_up(&mut self) -> bool {
         let begun = (self.progress.0.work.lock()).map_or(None, |work| work.begun);
         let Some(begun) = begun else {
-            return false;
+            return self.failure.is_some();
         };
         let (amount, state) = self.now();
-        let time = ctx.input(|input| input.time);
-        self.speed.record(time, amount, state != State::Running);
-        ctx.request_repaint_after(Duration::from_millis(100));
-        begun.elapsed() > PATIENCE
+        let time = begun.elapsed();
+        (self.speed).record(time.as_secs_f64(), amount, state != State::Running);
+        time > PATIENCE
+    }
+
+    /// Shows why the copy did not finish, until the person closes it.
+    pub fn fail(&mut self, why: String) {
+        self.failure = Some(why);
+    }
+
+    pub fn failed(&self) -> bool {
+        self.failure.is_some()
     }
 
     fn now(&self) -> (Amount, State) {
@@ -136,7 +158,9 @@ impl Card {
             files: live.files(),
             bytes: live.bytes(),
         };
-        let state = if live.is_stopped() {
+        let state = if self.failure.is_some() {
+            State::Failed
+        } else if live.is_stopped() {
             State::Stopping
         } else if live.is_paused() {
             State::Paused
@@ -159,6 +183,7 @@ impl Card {
         };
         let verb = if work.cut { "Moving" } else { "Copying" };
         let title = match amount.files.1 {
+            _ if self.failure.is_some() => "This did not finish".to_owned(),
             0 => format!("{verb} files"),
             files => format!("{verb} {}", transfer::files(files)),
         };
@@ -167,7 +192,10 @@ impl Card {
         let transfer = Transfer {
             title: &title,
             places: &work.places,
-            current: &inner.unwrap_or(&current).to_string_lossy(),
+            current: &match &self.failure {
+                Some(why) => why.into(),
+                None => inner.unwrap_or(&current).to_string_lossy(),
+            },
             amount,
             speed: &self.speed,
             state,
@@ -182,51 +210,68 @@ impl Card {
             Some(Action::Pause) => live.pause(),
             Some(Action::Resume) => live.resume(),
             Some(Action::Stop) => live.stop(),
-            Some(Action::Close) | None => {}
+            Some(Action::Close) => self.failure = None,
+            None => {}
         }
     }
 
     /// Draws it in a window of its own. Closing that window stops the copy.
     pub fn show_window(&mut self, ctx: &egui::Context) {
-        let (amount, _) = self.now();
+        let id = egui::ViewportId::from_hash_of("filewiz-copy");
+        let builder = self.window();
+        ctx.show_viewport_immediate(id, builder, |ui, _| self.fill_window(ui));
+    }
+
+    /// The window that [`Self::fill_window`] is made for.
+    pub fn window(&self) -> egui::ViewportBuilder {
+        wiz_ui::frameless(egui::ViewportBuilder::default())
+            .with_title(self.title().1)
+            .with_inner_size(WINDOW)
+            .with_min_inner_size([360.0, 190.0])
+    }
+
+    /// What it does, and that with how far it is.
+    fn title(&self) -> (&'static str, String) {
         let cut = (self.progress.0.work.lock()).is_ok_and(|work| work.cut);
         let title = if cut { "Moving files" } else { "Copying files" };
-        let share = (amount.part() * 100.0).floor();
-        let builder = wiz_ui::frameless(egui::ViewportBuilder::default())
-            .with_title(format!("{share:.0}% {title}"))
-            .with_inner_size(WINDOW)
-            .with_min_inner_size([360.0, 190.0]);
-        let id = egui::ViewportId::from_hash_of("filewiz-copy");
-        ctx.show_viewport_immediate(id, builder, |ui, _| {
-            if ui.input(|input| input.viewport().close_requested()) {
+        let share = (self.now().0.part() * 100.0).floor();
+        (title, format!("{share:.0}% {title}"))
+    }
+
+    /// Draws the header and the copy in a window that has nothing else. Closing
+    /// the window stops the copy, and the window stays until that is done.
+    pub fn fill_window(&mut self, ui: &mut Ui) {
+        if ui.input(|input| input.viewport().close_requested()) {
+            if self.failure.take().is_none() {
                 self.progress.stop();
             }
-            let window = ui.max_rect().size();
-            Header::new(Product::CopyWiz)
-                .title(title)
-                .window()
-                .show_inside(ui, |_| {});
-            let margin = 18.0;
-            let frame = egui::Frame::new()
-                .fill(wiz_ui::palette(ui.ctx()).panel)
-                .inner_margin(margin);
-            let used = egui::CentralPanel::default()
-                .frame(frame)
-                .show_inside(ui, |ui| {
-                    // The panel itself always fills the window.
-                    let view = ui.scope(|ui| self.show(ui, true));
-                    view.response.rect.height()
-                })
-                .inner;
-            // The window follows the details, and is the person's own size
-            // until they open or close.
-            let height = (used + wiz_ui::header::HEIGHT + 2.0 * margin).ceil();
-            if height != self.fitted {
-                self.fitted = height;
-                let size = vec2(window.x, height);
-                ui.send_viewport_cmd(egui::ViewportCommand::InnerSize(size));
-            }
-        });
+            ui.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+        }
+        let window = ui.max_rect().size();
+        Header::new(Product::CopyWiz)
+            .title(self.title().0)
+            .window()
+            .show_inside(ui, |_| {});
+        let margin = 18.0;
+        let frame = egui::Frame::new()
+            .fill(wiz_ui::palette(ui.ctx()).panel)
+            .inner_margin(margin);
+        let used = egui::CentralPanel::default()
+            .frame(frame)
+            .show_inside(ui, |ui| {
+                // The panel itself always fills the window.
+                let view = ui.scope(|ui| self.show(ui, true));
+                view.response.rect.height()
+            })
+            .inner;
+        // The window follows the details, and is the person's own size until
+        // they open or close.
+        let height = (used + wiz_ui::header::HEIGHT + 2.0 * margin).ceil();
+        if height != self.fitted {
+            self.fitted = height;
+            let size = vec2(window.x, height);
+            ui.send_viewport_cmd(egui::ViewportCommand::InnerSize(size));
+        }
     }
 
     /// Draws it in a corner on top of the rest of the window.
@@ -322,6 +367,10 @@ mod tests {
         work().begun = Instant::now().checked_sub(PATIENCE * 2);
         assert!(card.visible(&context));
         progress.finish();
+        assert!(!card.visible(&context));
+        card.fail("The disk is full.".into());
+        assert!(card.visible(&context) && card.failed());
+        card.follow();
         assert!(!card.visible(&context));
         progress.begin(&paths, Path::new("/"), true);
         assert_eq!(work().places, "To /");
