@@ -1,14 +1,19 @@
 use std::os::windows::ffi::{OsStrExt, OsStringExt};
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf, Prefix};
 use std::ptr::{null, null_mut};
 
-use windows_sys::Win32::Foundation::RPC_E_CHANGED_MODE;
+use windows_sys::Win32::Foundation::{
+    ERROR_ACCESS_DENIED, ERROR_CANCELLED, ERROR_FILE_NOT_FOUND, ERROR_NO_ASSOCIATION,
+    ERROR_PATH_NOT_FOUND, GetLastError, RPC_E_CHANGED_MODE,
+};
 use windows_sys::Win32::System::Com::{
     COINIT_APARTMENTTHREADED, COINIT_DISABLE_OLE1DDE, CoInitializeEx, CoTaskMemFree, CoUninitialize,
 };
+use windows_sys::Win32::UI::Shell::Common::ITEMIDLIST;
 use windows_sys::Win32::UI::Shell::{
     FOLDERID_Desktop, FOLDERID_Documents, FOLDERID_Downloads, FOLDERID_Music, FOLDERID_Pictures,
-    FOLDERID_Profile, FOLDERID_Videos, SHGetKnownFolderPath, ShellExecuteW,
+    FOLDERID_Profile, FOLDERID_Videos, SEE_MASK_FLAG_NO_UI, SEE_MASK_IDLIST, SEE_MASK_NOASYNC,
+    SHELLEXECUTEINFOW, SHGetKnownFolderPath, SHParseDisplayName, ShellExecuteExW,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
 use windows_sys::core::GUID;
@@ -66,23 +71,89 @@ fn known_folder(id: &GUID) -> Option<PathBuf> {
     folder
 }
 
-/// Windows prefers a program over a folder with the same name, so opening `Report` would run
-/// `Report.exe` beside it. A trailing separator names only the folder. FileWiz shows folders
-/// itself, but a listed file can have become one.
-fn open_target(path: &Path) -> PathBuf {
-    if path.is_dir() {
-        path.join("")
-    } else {
-        path.to_path_buf()
+/// One shell item, named exactly. Given a path, Windows Shell can prefer a program, so opening
+/// `Report` could run `Report.exe` beside it. An ID list names only an item that exists.
+struct ShellItem(*mut ITEMIDLIST);
+
+impl ShellItem {
+    /// COM must be initialized. The error is a Windows error code.
+    fn new(path: &Path) -> Result<Self, u32> {
+        let path: Vec<u16> = shell_path(path)
+            .as_os_str()
+            .encode_wide()
+            .chain([0])
+            .collect();
+        let mut item = null_mut();
+        let status =
+            unsafe { SHParseDisplayName(path.as_ptr(), null_mut(), &mut item, 0, null_mut()) };
+        let item = Self(item);
+        if status < 0 || item.0.is_null() {
+            let status = status as u32;
+            // 0x8007xxxx carries a plain Windows error.
+            return Err(if status >> 16 == 0x8007 {
+                status & 0xFFFF
+            } else {
+                status
+            });
+        }
+        Ok(item)
+    }
+}
+
+impl Drop for ShellItem {
+    fn drop(&mut self) {
+        unsafe { CoTaskMemFree(self.0.cast()) };
+    }
+}
+
+/// The shell parser does not take `/`, `..` or the `\\?\` prefix.
+fn shell_path(path: &Path) -> PathBuf {
+    let path = std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf());
+    let mut parts = path.components();
+    let Some(Component::Prefix(prefix)) = parts.next() else {
+        return path;
+    };
+    let mut plain = std::ffi::OsString::new();
+    match prefix.kind() {
+        Prefix::VerbatimDisk(drive) => plain.push(format!("{}:", char::from(drive))),
+        Prefix::VerbatimUNC(server, share) => {
+            plain.push(r"\\");
+            plain.push(server);
+            plain.push(r"\");
+            plain.push(share);
+        }
+        _ => return path,
+    }
+    plain.push(parts.as_path());
+    plain.into()
+}
+
+/// COM must be initialized. The error is a Windows error code.
+fn open_item(path: &Path) -> Result<(), u32> {
+    let item = ShellItem::new(path)?;
+    let mut info = SHELLEXECUTEINFOW {
+        cbSize: size_of::<SHELLEXECUTEINFOW>() as u32,
+        // The calling thread can end right after this, and the app shows errors itself.
+        fMask: SEE_MASK_IDLIST | SEE_MASK_NOASYNC | SEE_MASK_FLAG_NO_UI,
+        lpVerb: windows_sys::core::w!("open"),
+        nShow: SW_SHOWNORMAL,
+        lpIDList: item.0.cast(),
+        ..Default::default()
+    };
+    if unsafe { ShellExecuteExW(&mut info) } != 0 {
+        return Ok(());
+    }
+    match unsafe { GetLastError() } {
+        // The user chose Cancel in a Windows prompt.
+        ERROR_CANCELLED => Ok(()),
+        code => Err(code),
     }
 }
 
 pub(crate) fn launch(entry: &Entry) -> Result<(), String> {
-    let mut path: Vec<u16> = open_target(&entry.path).as_os_str().encode_wide().collect();
-    if !entry.path.is_absolute() || path.contains(&0) {
+    if !entry.path.is_absolute() || entry.path.as_os_str().encode_wide().any(|unit| unit == 0) {
         return Err("The selected item has an invalid path.".into());
     }
-    path.push(0);
 
     // Open every file through the shell, programs too: Windows checks downloaded files only
     // there. ShellExecute can delegate file associations to COM shell extensions.
@@ -97,26 +168,21 @@ pub(crate) fn launch(entry: &Entry) -> Result<(), String> {
             "Windows could not initialize the shell (0x{initialized:08X})."
         ));
     }
-    let result = unsafe {
-        ShellExecuteW(
-            null_mut(),
-            windows_sys::core::w!("open"),
-            path.as_ptr(),
-            null(),
-            null(),
-            SW_SHOWNORMAL,
-        )
-    } as isize;
+    let result = open_item(&entry.path);
     if initialized >= 0 {
         unsafe { CoUninitialize() };
     }
     match result {
-        33.. => Ok(()),
-        2 | 3 => Err("Windows could not find the selected item.".into()),
-        5 => Err("Windows denied access to the selected item.".into()),
-        31 => Err("Windows has no default app for the selected item.".into()),
-        code => Err(format!(
-            "Windows could not open the selected item (error {code})."
+        Ok(()) => Ok(()),
+        Err(ERROR_FILE_NOT_FOUND | ERROR_PATH_NOT_FOUND) => {
+            Err("Windows could not find the selected item.".into())
+        }
+        Err(ERROR_ACCESS_DENIED) => Err("Windows denied access to the selected item.".into()),
+        Err(ERROR_NO_ASSOCIATION) => {
+            Err("Windows has no default app for the selected item.".into())
+        }
+        Err(code) => Err(format!(
+            "Windows could not open the selected item (0x{code:08X})."
         )),
     }
 }
@@ -125,23 +191,55 @@ pub(crate) fn launch(entry: &Entry) -> Result<(), String> {
 mod tests {
     use super::*;
     use std::fs;
+    use windows_sys::Win32::UI::Shell::SHGetPathFromIDListW;
+
+    fn item_path(path: &Path) -> std::ffi::OsString {
+        let item = ShellItem::new(path).unwrap();
+        let mut buffer = [0; 260];
+        assert_ne!(
+            unsafe { SHGetPathFromIDListW(item.0, buffer.as_mut_ptr()) },
+            0
+        );
+        let length = buffer.iter().position(|&unit| unit == 0).unwrap();
+        std::ffi::OsString::from_wide(&buffer[..length])
+    }
 
     #[test]
-    fn folders_open_with_a_trailing_separator() {
-        let root = std::env::temp_dir().join(format!("filewiz-open-target-{}", std::process::id()));
-        let folder = root.join("Report");
-        let program = root.join("Report.exe");
-        fs::create_dir_all(&folder).unwrap();
-        fs::write(&program, b"fixture").unwrap();
-        let targets = [&folder, &program].map(|path| open_target(path));
+    fn shell_items_name_the_exact_file_or_folder() {
+        let root = std::env::temp_dir().join(format!("filewiz-shell-item-{}", std::process::id()));
+        fs::create_dir_all(&root).unwrap();
+        // The temporary folder can have a short name, which the shell expands.
+        let root = fs::canonicalize(root).unwrap();
+        fs::create_dir(root.join("Report")).unwrap();
+        for name in ["Report.exe", "README", "README.exe", "Gone.exe"] {
+            fs::write(root.join(name), b"fixture").unwrap();
+        }
+        unsafe { CoInitializeEx(null(), COINIT_APARTMENTTHREADED as u32) };
+        let items = ["Report", "Report.exe", "README", "README.exe"].map(|name| {
+            let path = root.join(name);
+            (item_path(&path), shell_path(&path))
+        });
+        let missing = ShellItem::new(&root.join("Gone")).is_err();
+        unsafe { CoUninitialize() };
         fs::remove_dir_all(&root).unwrap();
 
-        // Path equality ignores a trailing separator, so compare the text.
-        let mut expected = folder.into_os_string();
-        expected.push("\\");
-        assert_eq!(targets[0].as_os_str(), expected);
-        assert_eq!(targets[1].as_os_str(), program.as_os_str());
-        let drive = root.ancestors().last().unwrap();
-        assert_eq!(open_target(drive).as_os_str(), drive.as_os_str());
+        for (item, path) in items {
+            assert_eq!(item, path.as_os_str());
+        }
+        assert!(missing);
+    }
+
+    #[test]
+    fn shell_paths_are_plain_windows_paths() {
+        for (path, plain) in [
+            (r"C:\Files\README", r"C:\Files\README"),
+            ("C:/Files/./Old/../README", r"C:\Files\README"),
+            (r"\\?\C:\Files\README", r"C:\Files\README"),
+            (r"\\?\C:\", r"C:\"),
+            (r"\\server\share\README", r"\\server\share\README"),
+            (r"\\?\UNC\server\share\README", r"\\server\share\README"),
+        ] {
+            assert_eq!(shell_path(Path::new(path)).as_os_str(), plain);
+        }
     }
 }
