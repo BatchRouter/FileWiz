@@ -104,7 +104,7 @@ Run `target\release\filewiz.exe` after building.
 
 ## The Wiz family
 
-[Explore the other Wiz tools](https://batchrouter.github.io/) or [read the guides](https://batchrouter.github.io/DocWiz/).
+FileWiz browses and manages files. [CopyWiz](https://github.com/BatchRouter/CopyWiz) does the copying, [ShellWiz](https://github.com/BatchRouter/ShellWiz) is the taskbar and the desktop, and [ZipWiz](https://github.com/BatchRouter/ZipWiz) handles archives. Explore the suite on [StartWiz](https://batchrouter.github.io/StartWiz/), read its [DocWiz documentation](https://batchrouter.github.io/DocWiz/), or set up a development workspace with [CoreWiz](https://github.com/BatchRouter/CoreWiz).
 
 ## License
 
