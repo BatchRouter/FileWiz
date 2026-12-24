@@ -634,9 +634,7 @@ impl Browser {
         } else if press(Modifiers::CTRL, Key::T) {
             self.new_tab(self.tab().path.clone());
         // egui lets Ctrl+N match Ctrl+Shift+N, which is New folder.
-        } else if (cfg!(windows) || !ctx.input(|input| input.modifiers.shift))
-            && press(Modifiers::CTRL, Key::N)
-        {
+        } else if !ctx.input(|input| input.modifiers.shift) && press(Modifiers::CTRL, Key::N) {
             self.new_window();
         } else if press(Modifiers::CTRL, Key::W) {
             self.close_tab(self.active);
