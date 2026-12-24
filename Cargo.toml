@@ -16,7 +16,7 @@ categories = ["filesystem", "gui"]
 
 [dependencies]
 eframe = { version = "0.34.3", default-features = false, features = ["default_fonts", "glow", "accesskit"] }
-wiz-ui = { git = "https://github.com/BatchRouter/CoreWiz.git", rev = "22a884f64ac59c32e2dff30401a7e4b1ea915349" }
+wiz-ui = { git = "https://github.com/BatchRouter/CoreWiz.git", rev = "a1ff90a86e3bf5cc024b522a16d6683042ef7f79" }
 image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
 png = "0.18"
 raw-window-handle = "0.6"

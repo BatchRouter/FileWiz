@@ -607,9 +607,9 @@ impl Browser {
         let summary = match &tab.listing {
             Some(listing) => {
                 let mut summary = format!(
-                    "{} folders  ·  {} files",
-                    listing.folders,
-                    listing.rows.len() - listing.folders
+                    "{}  ·  {}",
+                    counted(listing.folders, "folder"),
+                    counted(listing.rows.len() - listing.folders, "file")
                 );
                 if !tab.selection.is_empty() {
                     summary.push_str(&format!("  ·  {} selected", tab.selection.len()));
@@ -983,11 +983,16 @@ fn file_icon(path: &Path) -> Icon {
     }
 }
 
+fn counted(count: usize, noun: &str) -> String {
+    let end = if count == 1 { "" } else { "s" };
+    format!("{count} {noun}{end}")
+}
+
+/// Panels draw one line between each other, so the frame has none.
 fn panel(fill: Color32, margin: i8) -> egui::Frame {
     egui::Frame::new()
         .fill(fill)
         .inner_margin(egui::Margin::same(margin))
-        .stroke(Stroke::new(1.0_f32, colors().line))
 }
 
 fn paint_icon(ui: &Ui, at: egui::Pos2, icon: Icon, color: Color32) {
