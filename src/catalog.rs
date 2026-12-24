@@ -229,6 +229,66 @@ mod tests {
         assert!(missing);
     }
 
+    /// Opens windows on the desktop, so it only runs in CI.
+    #[test]
+    fn opening_an_item_never_starts_a_program_with_a_similar_name() {
+        if std::env::var_os("CI").is_none() {
+            return;
+        }
+        let root = std::env::temp_dir().join(format!("filewiz-open-item-{}", std::process::id()));
+        fs::create_dir_all(root.join("Report")).unwrap();
+        fs::write(root.join("README"), b"fixture").unwrap();
+        let names = ["Report", "README", "Gone"];
+        for name in names {
+            // Leaves a file behind when it runs.
+            fs::write(
+                root.join(format!("{name}.bat")),
+                "@echo ran> \"%~dpn0.ran\"\r\n",
+            )
+            .unwrap();
+        }
+        let started = || names.map(|name| root.join(format!("{name}.ran")).exists());
+        let wait = || std::thread::sleep(std::time::Duration::from_secs(5));
+
+        unsafe { CoInitializeEx(null(), COINIT_APARTMENTTHREADED as u32) };
+        let opened = names.map(|name| open_item(&root.join(name)));
+        wait();
+        let by_item = started();
+        // The same names given as paths, to show that this test can fail.
+        for name in names {
+            let path: Vec<u16> = root
+                .join(name)
+                .as_os_str()
+                .encode_wide()
+                .chain([0])
+                .collect();
+            unsafe {
+                windows_sys::Win32::UI::Shell::ShellExecuteW(
+                    null_mut(),
+                    windows_sys::core::w!("open"),
+                    path.as_ptr(),
+                    null(),
+                    null(),
+                    SW_SHOWNORMAL,
+                )
+            };
+        }
+        wait();
+        let by_path = started();
+        unsafe { CoUninitialize() };
+        let _ = fs::remove_dir_all(&root);
+
+        assert_eq!(
+            by_item, [false; 3],
+            "opened: {opened:?}, by path: {by_path:?}"
+        );
+        assert!(opened[0].is_ok() && opened[2].is_err(), "{opened:?}");
+        assert!(
+            by_path.contains(&true),
+            "opened: {opened:?}, by path: {by_path:?}"
+        );
+    }
+
     #[test]
     fn shell_paths_are_plain_windows_paths() {
         for (path, plain) in [
