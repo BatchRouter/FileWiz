@@ -41,6 +41,7 @@ impl Progress {
         from.dedup();
         let to = name(destination);
         let places = match from.as_slice() {
+            [from] if from == destination => format!("In {to}"),
             [from] => format!("From {} to {to}", name(from)),
             _ => format!("To {to}"),
         };
@@ -324,6 +325,8 @@ mod tests {
         assert!(!card.visible(&context));
         progress.begin(&paths, Path::new("/"), true);
         assert_eq!(work().places, "To /");
+        progress.begin(&paths[..1], Path::new("/home/me/Downloads"), false);
+        assert_eq!(work().places, "In Downloads");
     }
 
     #[test]
