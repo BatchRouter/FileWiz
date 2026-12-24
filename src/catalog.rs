@@ -1,5 +1,5 @@
 use std::os::windows::ffi::{OsStrExt, OsStringExt};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::ptr::{null, null_mut};
 
 use windows_sys::Win32::Foundation::RPC_E_CHANGED_MODE;
@@ -66,8 +66,19 @@ fn known_folder(id: &GUID) -> Option<PathBuf> {
     folder
 }
 
+/// Windows prefers a program over a folder with the same name, so opening `Report` would run
+/// `Report.exe` beside it. A trailing separator names only the folder. FileWiz shows folders
+/// itself, but a listed file can have become one.
+fn open_target(path: &Path) -> PathBuf {
+    if path.is_dir() {
+        path.join("")
+    } else {
+        path.to_path_buf()
+    }
+}
+
 pub(crate) fn launch(entry: &Entry) -> Result<(), String> {
-    let mut path: Vec<u16> = entry.path.as_os_str().encode_wide().collect();
+    let mut path: Vec<u16> = open_target(&entry.path).as_os_str().encode_wide().collect();
     if !entry.path.is_absolute() || path.contains(&0) {
         return Err("The selected item has an invalid path.".into());
     }
@@ -107,5 +118,30 @@ pub(crate) fn launch(entry: &Entry) -> Result<(), String> {
         code => Err(format!(
             "Windows could not open the selected item (error {code})."
         )),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fs;
+
+    #[test]
+    fn folders_open_with_a_trailing_separator() {
+        let root = std::env::temp_dir().join(format!("filewiz-open-target-{}", std::process::id()));
+        let folder = root.join("Report");
+        let program = root.join("Report.exe");
+        fs::create_dir_all(&folder).unwrap();
+        fs::write(&program, b"fixture").unwrap();
+        let targets = [&folder, &program].map(|path| open_target(path));
+        fs::remove_dir_all(&root).unwrap();
+
+        // Path equality ignores a trailing separator, so compare the text.
+        let mut expected = folder.into_os_string();
+        expected.push("\\");
+        assert_eq!(targets[0].as_os_str(), expected);
+        assert_eq!(targets[1].as_os_str(), program.as_os_str());
+        let drive = root.ancestors().last().unwrap();
+        assert_eq!(open_target(drive).as_os_str(), drive.as_os_str());
     }
 }
