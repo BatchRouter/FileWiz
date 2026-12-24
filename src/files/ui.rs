@@ -66,6 +66,12 @@ impl Browser {
             .frame(panel(colors().panel, 13))
             .show_inside(ui, |ui| self.listing(ui));
         self.show_prompt(ui.ctx());
+        #[cfg(target_os = "linux")]
+        if let Some(properties) = &mut self.properties
+            && !properties.show(ui.ctx())
+        {
+            self.properties = None;
+        }
         self.show_settings(ui.ctx());
     }
 
@@ -247,7 +253,11 @@ impl Browser {
             let mut fixture_address;
             let value = if self.probe.is_some() {
                 let part = path_label(&self.tab().path);
-                fixture_address = format!("C:\\Wiz Demo\\{part}");
+                fixture_address = if cfg!(windows) {
+                    format!("C:\\Wiz Demo\\{part}")
+                } else {
+                    format!("/home/demo/{part}")
+                };
                 &mut fixture_address
             } else {
                 &mut self.tab_mut().address
@@ -264,12 +274,17 @@ impl Browser {
                 .clicked()
                 || enter
             {
+                #[cfg(windows)]
                 let path = PathBuf::from(self.tab().address.trim().trim_matches('"'));
+                #[cfg(target_os = "linux")]
+                let path = typed_path(&self.tab().path, &self.tab().address);
                 if path.is_absolute() {
                     self.status = None;
                     self.tab_mut().navigate(path);
                 } else {
-                    self.status = Some(("Enter an absolute path, such as C:\\Users.".into(), true));
+                    let example = if cfg!(windows) { "C:\\Users" } else { "/home" };
+                    let hint = format!("Enter an absolute path, such as {example}.");
+                    self.status = Some((hint, true));
                 }
             }
             ui.add_space(2.0);
@@ -645,7 +660,8 @@ impl Browser {
                 let title = match &prompt {
                     Prompt::New { .. } => "New folder",
                     Prompt::Rename { .. } => "Rename",
-                    Prompt::Recycle { .. } => "Move to Recycle Bin",
+                    Prompt::Recycle { .. } if cfg!(windows) => "Move to Recycle Bin",
+                    Prompt::Recycle { .. } => "Move to Trash",
                     Prompt::CopyDrop { .. } => "Copy dropped items",
                 };
                 ui.label(fonts::heading(ui.ctx(), title).size(19.0));
@@ -685,7 +701,7 @@ impl Browser {
                     }
                     Prompt::Recycle { label, .. } => {
                         ui.label(label.as_str());
-                        (true, "Move to Recycle Bin")
+                        (true, title)
                     }
                     Prompt::CopyDrop { paths, destination } => {
                         if paths.len() == 1 {
@@ -1038,4 +1054,27 @@ fn labeled_button(ui: &mut Ui, icon: Icon, label: &str, enabled: bool, selected:
     );
     cell_text(ui, rect, label, 30.0, color, true);
     response
+}
+
+/// The folder an address means. An unedited address keeps the exact path, which
+/// matters for names that are not UTF-8; spaces can be part of a real name.
+#[cfg(target_os = "linux")]
+fn typed_path(current: &Path, text: &str) -> PathBuf {
+    if text == current.to_string_lossy() {
+        return current.to_owned();
+    }
+    // Look on disk only when trimming would change something.
+    let trimmed = text.trim().trim_matches('"');
+    let text = if trimmed != text && Path::new(text).is_dir() {
+        text
+    } else {
+        trimmed
+    };
+    if let Some(rest) = text.strip_prefix('~')
+        && (rest.is_empty() || rest.starts_with('/'))
+        && let Some(home) = crate::native::home()
+    {
+        return home.join(rest.trim_start_matches('/'));
+    }
+    PathBuf::from(text)
 }

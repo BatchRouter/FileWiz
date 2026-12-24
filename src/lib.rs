@@ -1,12 +1,19 @@
-//! Native Windows file management shared by the standalone app and desktop hosts.
+//! Native file management shared by the standalone app and desktop hosts.
 
+#[cfg_attr(target_os = "linux", path = "linux/catalog.rs")]
 mod catalog;
+#[cfg_attr(target_os = "linux", path = "linux/file_ops.rs")]
 mod file_ops;
 pub mod files;
 mod icon;
 #[doc(hidden)]
 pub mod ops_probe;
 
+#[cfg(target_os = "linux")]
+#[path = "linux/base.rs"]
+pub mod native;
+
+#[cfg(windows)]
 pub mod native {
     use raw_window_handle::{HasWindowHandle, RawWindowHandle};
     use windows_sys::Win32::UI::HiDpi::{
@@ -43,6 +50,12 @@ pub fn configure_ui(ctx: &eframe::egui::Context, isolated: bool) {
     }
 }
 
+#[cfg(target_os = "linux")]
+pub fn log(message: &str) {
+    native::log(message);
+}
+
+#[cfg(windows)]
 pub fn log(message: &str) {
     use std::io::Write;
     use windows_sys::Win32::{Foundation::SYSTEMTIME, System::SystemInformation::GetLocalTime};

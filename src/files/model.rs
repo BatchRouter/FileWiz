@@ -1,22 +1,36 @@
 use std::cmp::Ordering;
 use std::collections::{HashSet, VecDeque};
+#[cfg(any(windows, test))]
 use std::fs;
+#[cfg(windows)]
 use std::os::windows::fs::MetadataExt;
-use std::path::{Path, PathBuf};
+#[cfg(windows)]
+use std::path::Path;
+use std::path::PathBuf;
+#[cfg(windows)]
 use std::ptr::null;
 use std::sync::Arc;
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::thread;
 
 use eframe::egui;
+#[cfg(windows)]
 use windows_sys::Win32::Foundation::{FILETIME, SYSTEMTIME};
+#[cfg(windows)]
 use windows_sys::Win32::Storage::FileSystem::{
     FILE_ATTRIBUTE_DIRECTORY, FILE_ATTRIBUTE_HIDDEN, FILE_ATTRIBUTE_SYSTEM, GetLogicalDrives,
 };
+#[cfg(windows)]
 use windows_sys::Win32::System::Time::{FileTimeToSystemTime, SystemTimeToTzSpecificLocalTimeEx};
 
 use crate::catalog::{self, Entry, Kind};
 use crate::file_ops::{self, Operation};
+
+#[cfg(target_os = "linux")]
+#[path = "../linux/listing.rs"]
+mod os;
+#[cfg(target_os = "linux")]
+use os::{drives, list};
 
 const MAX_ROWS: usize = 6_000;
 const MAX_SCAN: usize = 24_000;
@@ -380,6 +394,7 @@ pub(super) fn worker(
     Ok((requests, events))
 }
 
+#[cfg(windows)]
 fn drives() -> Vec<Entry> {
     let mask = unsafe { GetLogicalDrives() };
     (0..26)
@@ -395,6 +410,7 @@ fn drives() -> Vec<Entry> {
         .collect()
 }
 
+#[cfg(windows)]
 pub(super) fn list(path: &Path, show_hidden: bool) -> Result<Listing, String> {
     let mut listing = Listing {
         rows: Vec::new(),
@@ -452,6 +468,7 @@ pub(super) fn list(path: &Path, show_hidden: bool) -> Result<Listing, String> {
     Ok(listing)
 }
 
+#[cfg(windows)]
 fn local_date(ticks: u64) -> String {
     if ticks == 0 {
         return "—".into();
@@ -496,7 +513,7 @@ mod tests {
 
     #[test]
     fn real_listing_filters_filenames_and_sorts_in_both_directions() {
-        let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+        let source = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
         let mut listing = list(&source, false).unwrap();
         let matches = listing.filtered(" MAIN.RS ");
         let main = matches

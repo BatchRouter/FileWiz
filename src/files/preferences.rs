@@ -22,10 +22,13 @@ pub(super) struct Preferences {
 
 impl Preferences {
     pub fn load(verify: bool) -> Self {
-        let profile = std::env::var_os("LOCALAPPDATA")
+        #[cfg(windows)]
+        let base = std::env::var_os("LOCALAPPDATA")
             .map(PathBuf::from)
-            .filter(|path| path.is_absolute())
-            .map(|path| path.join("FileWiz").join("settings.json"));
+            .filter(|path| path.is_absolute());
+        #[cfg(target_os = "linux")]
+        let base = crate::native::xdg("XDG_CONFIG_HOME", ".config");
+        let profile = base.map(|path| path.join("FileWiz").join("settings.json"));
         Self::load_profile(profile, verify)
     }
 
@@ -120,12 +123,16 @@ fn valid_path(path: &Path) -> bool {
 }
 
 fn same_path(left: &Path, right: &Path) -> bool {
-    let lowercase = |component: std::path::Component<'_>| {
-        component.as_os_str().to_string_lossy().to_lowercase()
+    // Windows names ignore case; Linux names do not.
+    let key = |component: std::path::Component<'_>| {
+        let name = component.as_os_str().to_string_lossy();
+        if cfg!(windows) {
+            name.to_lowercase()
+        } else {
+            name.into_owned()
+        }
     };
-    left.components()
-        .map(lowercase)
-        .eq(right.components().map(lowercase))
+    left.components().map(key).eq(right.components().map(key))
 }
 
 fn temporary_suffix() -> String {
@@ -184,7 +191,12 @@ mod tests {
         );
         assert!(restored.toggle_favorite(&profile).is_err());
         let case_variant = PathBuf::from(directory.0.to_str().unwrap().to_uppercase());
-        assert!(restored.is_favorite(&case_variant));
+        assert_eq!(restored.is_favorite(&case_variant), cfg!(windows));
+        let case_variant = if cfg!(windows) {
+            case_variant
+        } else {
+            directory.0.clone()
+        };
         restored.toggle_favorite(&case_variant).unwrap();
         assert!(
             Preferences::load_profile(Some(profile), false)
@@ -215,7 +227,11 @@ mod tests {
         let first = directory.0.join("Offline Ä");
         let mut favorites = vec![
             first.clone(),
-            directory.0.join("offline ä"),
+            directory.0.join(if cfg!(windows) {
+                "offline ä"
+            } else {
+                "Offline Ä"
+            }),
             PathBuf::from("relative"),
         ];
         favorites.extend((0..FAVORITES_LIMIT).map(|index| directory.0.join(index.to_string())));
@@ -230,7 +246,11 @@ mod tests {
         assert_eq!(settings.favorites[0], first);
         assert!(settings.toggle_favorite(&directory.0).is_err());
         settings
-            .toggle_favorite(&directory.0.join("offline ä"))
+            .toggle_favorite(&directory.0.join(if cfg!(windows) {
+                "offline ä"
+            } else {
+                "Offline Ä"
+            }))
             .unwrap();
         assert_eq!(settings.favorites.len(), FAVORITES_LIMIT - 1);
     }
