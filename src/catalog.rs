@@ -1,9 +1,8 @@
 use std::os::windows::ffi::{OsStrExt, OsStringExt};
 use std::path::PathBuf;
-use std::process::Command;
 use std::ptr::{null, null_mut};
 
-use windows_sys::Win32::Foundation::{ERROR_ELEVATION_REQUIRED, RPC_E_CHANGED_MODE};
+use windows_sys::Win32::Foundation::RPC_E_CHANGED_MODE;
 use windows_sys::Win32::System::Com::{
     COINIT_APARTMENTTHREADED, COINIT_DISABLE_OLE1DDE, CoInitializeEx, CoTaskMemFree, CoUninitialize,
 };
@@ -72,25 +71,10 @@ pub(crate) fn launch(entry: &Entry) -> Result<(), String> {
     if !entry.path.is_absolute() || path.contains(&0) {
         return Err("The selected item has an invalid path.".into());
     }
-    if entry.kind == Kind::File
-        && entry
-            .path
-            .extension()
-            .is_some_and(|ext| ext.eq_ignore_ascii_case("exe"))
-    {
-        match Command::new(&entry.path).spawn() {
-            Ok(_) => return Ok(()),
-            Err(error) if error.raw_os_error() == Some(ERROR_ELEVATION_REQUIRED as i32) => {}
-            Err(error) => {
-                return Err(format!(
-                    "Windows could not start the selected app ({error})."
-                ));
-            }
-        }
-    }
     path.push(0);
 
-    // ShellExecute can delegate file associations to COM shell extensions.
+    // Open every file through the shell, programs too: Windows checks downloaded files only
+    // there. ShellExecute can delegate file associations to COM shell extensions.
     let initialized = unsafe {
         CoInitializeEx(
             null(),
