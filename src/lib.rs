@@ -3,7 +3,7 @@
 #[cfg_attr(target_os = "linux", path = "linux/catalog.rs")]
 mod catalog;
 #[cfg_attr(target_os = "linux", path = "linux/file_ops.rs")]
-mod file_ops;
+pub mod file_ops;
 pub mod files;
 mod icon;
 #[doc(hidden)]

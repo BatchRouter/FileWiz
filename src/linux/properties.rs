@@ -29,7 +29,8 @@ struct Contents {
     unreadable: u64,
 }
 
-pub(super) struct Properties {
+/// A dialog with the details of one item, for any window of the suite.
+pub struct Properties {
     path: PathBuf,
     details: Arc<Mutex<Details>>,
     closed: Arc<AtomicBool>,

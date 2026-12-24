@@ -6,7 +6,7 @@ mod preview;
 mod probe;
 #[cfg(target_os = "linux")]
 #[path = "linux/properties.rs"]
-mod properties;
+pub mod properties;
 mod ui;
 #[cfg_attr(target_os = "linux", path = "linux/watch.rs")]
 mod watch;
