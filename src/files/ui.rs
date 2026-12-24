@@ -20,17 +20,19 @@ const COMPACT_ROW_HEIGHT: f32 = 24.0;
 
 impl Browser {
     pub(super) fn render(&mut self, ui: &mut Ui) {
-        Header::new(Product::FileWiz).show_inside(ui, |bar| {
-            bar.leading(|ui| self.tab_bar(ui));
-            bar.trailing(|ui| {
-                if ui
-                    .add(Button::icon(Icon::Settings, "Settings (Ctrl+,)"))
-                    .clicked()
-                {
-                    self.settings_open = true;
-                }
+        Header::new(Product::FileWiz)
+            .window()
+            .show_inside(ui, |bar| {
+                bar.leading(|ui| self.tab_bar(ui));
+                bar.trailing(|ui| {
+                    if ui
+                        .add(Button::icon(Icon::Settings, "Settings (Ctrl+,)"))
+                        .clicked()
+                    {
+                        self.settings_open = true;
+                    }
+                });
             });
-        });
         egui::Panel::top("filewiz-navigation")
             .frame(panel(colors().panel, 8))
             .show_inside(ui, |ui| self.navigation_bar(ui));

@@ -48,9 +48,8 @@ pub fn run(path: PathBuf) -> Result<(), String> {
         (None, None)
     };
     let options = eframe::NativeOptions {
-        viewport: egui::ViewportBuilder::default()
+        viewport: wiz_ui::frameless(egui::ViewportBuilder::default())
             .with_app_id("filewiz")
-            .with_decorations(true)
             .with_resizable(true)
             .with_inner_size([1080.0, 670.0])
             .with_min_inner_size([750.0, 440.0])
