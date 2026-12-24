@@ -13,16 +13,16 @@ Open the file with [ExeWiz](https://batchrouter.github.io/ExeWiz/). In StartWiz,
 
 ---
 
-**Windows 11 x64 · v0.1.3 preview**
+**Windows 11 x64 · v0.1.4 preview**
 
 Run in PowerShell from the folder where you want the preview files.
 
 ```powershell
 & {
     $ErrorActionPreference = 'Stop'
-    $folder = (New-Item -ItemType Directory ('FileWiz-v0.1.3-' + [guid]::NewGuid().ToString('N').Substring(0, 8))).FullName
+    $folder = (New-Item -ItemType Directory ('FileWiz-v0.1.4-' + [guid]::NewGuid().ToString('N').Substring(0, 8))).FullName
     $zip = Join-Path $folder 'FileWiz-windows-x64.zip'
-    Invoke-WebRequest 'https://github.com/BatchRouter/FileWiz/releases/download/v0.1.3/FileWiz-windows-x64.zip' -UseBasicParsing -OutFile $zip
+    Invoke-WebRequest 'https://github.com/BatchRouter/FileWiz/releases/download/v0.1.4/FileWiz-windows-x64.zip' -UseBasicParsing -OutFile $zip
     $expected = 'daabdf2a3b86cc2f9bf72ae900a0b8cf927aee90c7ffc27399b0708c7f4f69a4'
     if ((Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash -ne $expected) { throw 'ZIP checksum mismatch' }
     Expand-Archive -LiteralPath $zip -DestinationPath $folder
@@ -30,7 +30,7 @@ Run in PowerShell from the folder where you want the preview files.
 }
 ```
 
-This is the portable preview. Open FileWiz.exe again from the extracted folder. Double-clicking it starts in your home folder. Favorites and view preferences live in %LOCALAPPDATA%\FileWiz. [Download ZIP](https://github.com/BatchRouter/FileWiz/releases/download/v0.1.3/FileWiz-windows-x64.zip) · [SHA-256 manifest](https://github.com/BatchRouter/FileWiz/releases/download/v0.1.3/SHA256SUMS)
+This is the portable preview. Open FileWiz.exe again from the extracted folder. Double-clicking it starts in your home folder. Favorites and view preferences live in %LOCALAPPDATA%\FileWiz. [Download ZIP](https://github.com/BatchRouter/FileWiz/releases/download/v0.1.4/FileWiz-windows-x64.zip) · [SHA-256 manifest](https://github.com/BatchRouter/FileWiz/releases/download/v0.1.4/SHA256SUMS)
 
 [Website](https://batchrouter.github.io/FileWiz/) · [Downloads](https://github.com/BatchRouter/FileWiz/releases) · [Docs](https://batchrouter.github.io/FileWiz/#quick-start) · [Contribute](CONTRIBUTING.md)
 

@@ -183,6 +183,7 @@ struct Browser {
     drives: Vec<Entry>,
     reading: bool,
     operating: bool,
+    opening: bool,
     prompt: Option<Prompt>,
     prompt_focus: bool,
     status: Option<(String, bool)>,
@@ -221,6 +222,7 @@ impl Browser {
             drives: Vec::new(),
             reading: false,
             operating: false,
+            opening: false,
             prompt: None,
             prompt_focus: false,
             status: None,
@@ -305,8 +307,11 @@ impl Browser {
                     }
                 }
                 Event::Opened(result) => {
-                    self.operating = false;
-                    self.status = result.err().map(|message| (message, true));
+                    // Another operation can be running by now, so leave its state alone.
+                    self.opening = false;
+                    if let Err(message) = result {
+                        self.status = Some((message, true));
+                    }
                 }
                 Event::Operated { result, refresh } => {
                     self.operating = false;
@@ -373,8 +378,9 @@ impl Browser {
         if entry.kind == Kind::Folder {
             self.status = None;
             self.tab_mut().navigate(entry.path);
-        } else if !self.operating {
-            self.send(Request::Open(entry));
+        } else if !self.operating && !self.opening {
+            self.opening = self.requests.send(Request::Open(entry)).is_ok();
+            self.status = (!self.opening).then(|| ("The FileWiz worker stopped.".into(), true));
         }
     }
 
@@ -730,5 +736,31 @@ impl eframe::App for Browser {
         }
         self.refresh_external_changes(ui.ctx(), editing);
         self.dispatch();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_late_open_result_leaves_a_running_operation_alone() {
+        let ctx = egui::Context::default();
+        let mut browser = Browser::new(std::env::temp_dir(), 0, &ctx, true).unwrap();
+        let (updates, events) = std::sync::mpsc::channel();
+        browser.events = events;
+        browser.opening = true;
+        browser.operating = true;
+        browser.status = Some(("Working".into(), false));
+
+        updates.send(Event::Opened(Ok(()))).unwrap();
+        browser.poll();
+        assert!(browser.operating && !browser.opening);
+        assert_eq!(browser.status, Some(("Working".into(), false)));
+
+        updates.send(Event::Opened(Err("Failed".into()))).unwrap();
+        browser.poll();
+        assert!(browser.operating);
+        assert_eq!(browser.status, Some(("Failed".into(), true)));
     }
 }
