@@ -242,10 +242,11 @@ impl Card {
     /// the window stops the copy, and the window stays until that is done.
     pub fn fill_window(&mut self, ui: &mut Ui) {
         if ui.input(|input| input.viewport().close_requested()) {
-            if self.failure.take().is_none() {
+            self.failure = None;
+            if (self.progress.0.work.lock()).is_ok_and(|work| work.begun.is_some()) {
                 self.progress.stop();
+                ui.send_viewport_cmd(egui::ViewportCommand::CancelClose);
             }
-            ui.send_viewport_cmd(egui::ViewportCommand::CancelClose);
         }
         let window = ui.max_rect().size();
         Header::new(Product::CopyWiz)
