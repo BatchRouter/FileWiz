@@ -51,6 +51,10 @@ impl Drop for Fixture {
     }
 }
 
+fn transfer(destination: &Path, paths: Vec<PathBuf>, cut: bool) -> Result<String, String> {
+    super::transfer(destination, paths, cut, &Progress::default())
+}
+
 fn read(path: &Path) -> String {
     fs::read_to_string(path).unwrap()
 }
@@ -335,14 +339,9 @@ fn originals_that_changed_after_copying_are_kept() {
     let changed = fixture.file("folder/changed.txt", "before");
     fixture.file("folder/same.txt", "same");
     let mut originals = Vec::new();
-    copy_tree(
-        &folder,
-        &fixture.0.join("copy"),
-        false,
-        false,
-        &mut originals,
-    )
-    .unwrap();
+    scan(&folder, &mut originals).unwrap();
+    let copy = fixture.0.join("copy");
+    copy_tree(&folder, &copy, &originals, false, &Progress::default()).unwrap();
     fs::write(&changed, "written while moving").unwrap();
     fixture.file("folder/new.txt", "new");
     assert_eq!(remove_originals(&originals), 2);

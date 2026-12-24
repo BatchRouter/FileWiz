@@ -2,9 +2,11 @@
 
 #[cfg_attr(target_os = "linux", path = "linux/catalog.rs")]
 mod catalog;
+mod copying;
 #[cfg_attr(target_os = "linux", path = "linux/file_ops.rs")]
 pub mod file_ops;
 pub mod files;
+pub use copying::{Card, Progress};
 mod icon;
 #[doc(hidden)]
 pub mod ops_probe;

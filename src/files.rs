@@ -182,6 +182,7 @@ struct Browser {
     drives: Vec<Entry>,
     reading: bool,
     operating: bool,
+    copying: crate::Card,
     opening: bool,
     prompt: Option<Prompt>,
     prompt_focus: bool,
@@ -221,6 +222,7 @@ impl Browser {
             drives: Vec::new(),
             reading: false,
             operating: false,
+            copying: crate::Card::default(),
             opening: false,
             prompt: None,
             prompt_focus: false,
@@ -390,7 +392,12 @@ impl Browser {
 
     fn operate(&mut self, operation: Operation, refresh: bool) {
         if !self.operating {
-            self.send(Request::Operate { operation, refresh });
+            let progress = self.copying.follow();
+            self.send(Request::Operate {
+                operation,
+                refresh,
+                progress,
+            });
         }
     }
 

@@ -16,7 +16,8 @@ categories = ["filesystem", "gui"]
 
 [dependencies]
 eframe = { version = "0.34.3", default-features = false, features = ["default_fonts", "glow", "accesskit"] }
-wiz-ui = { git = "https://github.com/BatchRouter/CoreWiz.git", rev = "a1ff90a86e3bf5cc024b522a16d6683042ef7f79" }
+wiz-ui = { git = "https://github.com/BatchRouter/CoreWiz.git", rev = "9dc90619d15b0d03e0687864650be7b2795ba87f" }
+copywiz-core = { git = "https://github.com/BatchRouter/CopyWiz.git", rev = "9de39b344e1dfc1df89424a0cf718399e5fcd365" }
 image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
 png = "0.18"
 raw-window-handle = "0.6"

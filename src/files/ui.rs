@@ -67,6 +67,13 @@ impl Browser {
         egui::CentralPanel::default()
             .frame(panel(colors().panel, 13))
             .show_inside(ui, |ui| self.listing(ui));
+        if self.operating {
+            // The worker can still be about to begin, so look again soon.
+            ui.request_repaint_after(std::time::Duration::from_millis(100));
+            if self.copying.visible(ui.ctx()) {
+                self.copying.show_in_corner(ui.ctx());
+            }
+        }
         self.show_prompt(ui.ctx());
         #[cfg(target_os = "linux")]
         if let Some(properties) = &mut self.properties

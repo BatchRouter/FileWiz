@@ -308,6 +308,7 @@ pub(super) enum Request {
     Open(Entry),
     Operate {
         operation: Operation,
+        progress: crate::Progress,
         refresh: bool,
     },
     Capture(&'static str, Arc<egui::ColorImage>),
@@ -393,8 +394,12 @@ pub(super) fn worker(
                             ))),
                         }
                     }
-                    Request::Operate { operation, refresh } => Event::Operated {
-                        result: file_ops::perform(owner, operation),
+                    Request::Operate {
+                        operation,
+                        progress,
+                        refresh,
+                    } => Event::Operated {
+                        result: file_ops::perform_with(owner, operation, &progress),
                         refresh,
                     },
                     Request::Capture(path, image) => {

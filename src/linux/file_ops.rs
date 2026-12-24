@@ -16,6 +16,7 @@ use std::time::{Duration, Instant};
 
 mod clipboard;
 
+use crate::Progress;
 use clipboard::Files;
 
 const MAX_ITEMS: usize = 16_384;
@@ -51,9 +52,17 @@ pub enum Operation {
     },
 }
 
+pub fn perform(owner: isize, operation: Operation) -> Result<String, String> {
+    perform_with(owner, operation, &Progress::default())
+}
+
 /// Run on a worker thread. `owner` is the X11 window, or 0 on Wayland, where
 /// the file clipboard stays inside FileWiz. The UI confirms trashing first.
-pub fn perform(owner: isize, operation: Operation) -> Result<String, String> {
+pub fn perform_with(
+    owner: isize,
+    operation: Operation,
+    progress: &Progress,
+) -> Result<String, String> {
     let x11 = owner != 0;
     match operation {
         Operation::NewFolder { parent, name } => new_folder(&parent, &name),
@@ -77,7 +86,7 @@ pub fn perform(owner: isize, operation: Operation) -> Result<String, String> {
         }
         Operation::Paste { destination } => {
             let files = clipboard::read(x11)?;
-            let status = transfer(&destination, files.paths.clone(), files.cut)?;
+            let status = transfer(&destination, files.paths.clone(), files.cut, progress)?;
             if files.cut {
                 clipboard::clear(x11, &files);
             }
@@ -87,7 +96,7 @@ pub fn perform(owner: isize, operation: Operation) -> Result<String, String> {
             paths,
             destination,
             cut,
-        } => transfer(&destination, paths, cut),
+        } => transfer(&destination, paths, cut, progress),
         Operation::Recycle { paths } => recycle(paths),
     }
 }
@@ -173,7 +182,24 @@ fn rename_checked(from: &Path, to: &Path) -> io::Result<()> {
     fs::rename(from, to)
 }
 
-fn transfer(destination: &Path, paths: Vec<PathBuf>, cut: bool) -> Result<String, String> {
+fn transfer(
+    destination: &Path,
+    paths: Vec<PathBuf>,
+    cut: bool,
+    progress: &Progress,
+) -> Result<String, String> {
+    progress.begin(&paths, destination, cut);
+    let result = transfer_items(destination, paths, cut, progress);
+    progress.finish();
+    result
+}
+
+fn transfer_items(
+    destination: &Path,
+    paths: Vec<PathBuf>,
+    cut: bool,
+    progress: &Progress,
+) -> Result<String, String> {
     require_directory(destination)?;
     let paths = unique_items(paths)?;
     let actual = fs::canonicalize(destination)
@@ -195,18 +221,28 @@ fn transfer(destination: &Path, paths: Vec<PathBuf>, cut: bool) -> Result<String
         if cut && same_folder {
             continue;
         }
+        let mut found = Vec::new();
         if !cut || metadata.dev() != device {
-            refuse_special(path)?;
+            scan(path, &mut found)?;
         }
-        items.push((path, metadata, same_folder));
+        items.push((path, metadata, same_folder, found));
     }
     if items.is_empty() {
         return Ok("The items are already in this folder.".to_owned());
     }
 
+    let files = || {
+        let found = items.iter().flat_map(|(.., found)| found);
+        found.filter(|original| original.kind == Kind::File)
+    };
+    if files().next().is_some() {
+        let bytes = files().map(|file| file.stamp.2).sum();
+        progress.expect(files().count() as u64, bytes);
+    }
+
     let verb = if cut { "Moved" } else { "Copied" };
     let mut renamed = 0;
-    for (done, (path, metadata, same_folder)) in items.iter().enumerate() {
+    for (done, (path, metadata, same_folder, found)) in items.iter().enumerate() {
         let name = path.file_name().unwrap_or_default();
         let target = Target {
             folder: destination,
@@ -215,9 +251,9 @@ fn transfer(destination: &Path, paths: Vec<PathBuf>, cut: bool) -> Result<String
             same_folder: *same_folder,
         };
         let result = if cut {
-            move_item(path, &target)
+            move_item(path, &target, found, progress)
         } else {
-            copy_item(path, &target, false).map(|copied| copied.name)
+            copy_item(path, &target, found, false, progress)
         };
         match result {
             Ok(placed) => renamed += usize::from(placed != name),
@@ -259,20 +295,29 @@ fn inside(folder: &Path, source: &Metadata) -> bool {
     })
 }
 
-fn refuse_special(path: &Path) -> Result<(), String> {
-    let metadata = fs::symlink_metadata(path)
-        .map_err(|error| io_text("Couldn’t read an item to copy", &error))?;
+/// Lists everything below `path`, children before their folder. Refuses what
+/// cannot be copied before anything is changed.
+fn scan(path: &Path, found: &mut Vec<Original>) -> Result<(), String> {
+    let read = |error: io::Error| io_text(&format!("Couldn’t read {}", short(path)), &error);
+    let metadata = fs::symlink_metadata(path).map_err(read)?;
     let kind = metadata.file_type();
-    if kind.is_dir() {
-        let entries =
-            fs::read_dir(path).map_err(|error| io_text("Couldn’t read a folder", &error))?;
-        for entry in entries {
-            let entry = entry.map_err(|error| io_text("Couldn’t read a folder", &error))?;
-            refuse_special(&entry.path())?;
+    let kind = if kind.is_dir() {
+        for entry in fs::read_dir(path).map_err(read)? {
+            scan(&path.join(entry.map_err(read)?.file_name()), found)?;
         }
-    } else if !kind.is_file() && !kind.is_symlink() {
+        Kind::Folder
+    } else if kind.is_symlink() {
+        Kind::Link
+    } else if kind.is_file() {
+        Kind::File
+    } else {
         return Err(special_text(path));
-    }
+    };
+    found.push(Original {
+        path: path.to_path_buf(),
+        stamp: stamp(&metadata),
+        kind,
+    });
     Ok(())
 }
 
@@ -339,7 +384,12 @@ fn numbered(name: &OsStr, number: u32, same_folder: bool, is_dir: bool) -> OsStr
     OsString::from_vec([stem, suffix.as_bytes(), extension].concat())
 }
 
-fn move_item(path: &Path, target: &Target) -> Result<OsString, String> {
+fn move_item(
+    path: &Path,
+    target: &Target,
+    found: &[Original],
+    progress: &Progress,
+) -> Result<OsString, String> {
     let error = match target.place(path) {
         Ok(name) => return Ok(name),
         Err(error) => error,
@@ -357,14 +407,22 @@ fn move_item(path: &Path, target: &Target) -> Result<OsString, String> {
     if holds_mount(path) {
         return Err("This folder contains a mounted drive. Unmount it first.".into());
     }
-    let copied = copy_item(path, target, true)?;
-    let kept = remove_originals(&copied.originals);
+    // Two folders of one drive can still be different file systems.
+    let mut missed = Vec::new();
+    let found = if found.is_empty() {
+        scan(path, &mut missed)?;
+        &missed
+    } else {
+        found
+    };
+    let name = copy_item(path, target, found, true, progress)?;
+    let kept = remove_originals(found);
     if kept > 0 {
         return Err(format!(
             "The item was copied, but {kept} original items changed or could not be removed and were kept."
         ));
     }
-    Ok(copied.name)
+    Ok(name)
 }
 
 fn holds_mount(path: &Path) -> bool {
@@ -388,11 +446,18 @@ fn holds_mount(path: &Path) -> bool {
     })
 }
 
-/// What an original looked like when it was copied.
+#[derive(Clone, Copy, PartialEq)]
+enum Kind {
+    File,
+    Folder,
+    Link,
+}
+
+/// What an original looked like before it was copied.
 struct Original {
     path: PathBuf,
     stamp: (u64, u64, u64, i64, i64),
-    is_dir: bool,
+    kind: Kind,
 }
 
 fn stamp(metadata: &Metadata) -> (u64, u64, u64, i64, i64) {
@@ -405,15 +470,16 @@ fn stamp(metadata: &Metadata) -> (u64, u64, u64, i64, i64) {
     )
 }
 
-struct Copied {
-    name: OsString,
-    /// Children come before their folder.
-    originals: Vec<Original>,
-}
-
 /// Copies into a private partial folder first, so a failed copy never leaves
 /// half a file under a real name.
-fn copy_item(path: &Path, target: &Target, durable: bool) -> Result<Copied, String> {
+/// `durable` also compares every byte, for a move that removes the originals.
+fn copy_item(
+    path: &Path,
+    target: &Target,
+    found: &[Original],
+    durable: bool,
+    progress: &Progress,
+) -> Result<OsString, String> {
     let staging = target.folder.join(format!(
         "{PARTIAL}{}-{}",
         std::process::id(),
@@ -424,13 +490,11 @@ fn copy_item(path: &Path, target: &Target, durable: bool) -> Result<Copied, Stri
         .create(&staging)
         .map_err(|error| io_text("Couldn’t write to the destination", &error))?;
     let item = staging.join("item");
-    let mut originals = Vec::new();
-    let result = copy_tree(path, &item, durable, true, &mut originals).and_then(|()| {
+    let result = copy_tree(path, &item, found, durable, progress).and_then(|()| {
         // A read-only folder cannot change parents, so its mode comes after.
-        let folder = originals
-            .last()
-            .filter(|original| original.is_dir)
-            .map(|_| fs::symlink_metadata(path))
+        let folder = target
+            .is_dir
+            .then(|| fs::symlink_metadata(path))
             .transpose()
             .map_err(|error| io_text("Couldn’t read the source", &error))?;
         let name = target
@@ -451,7 +515,7 @@ fn copy_item(path: &Path, target: &Target, durable: bool) -> Result<Copied, Stri
                         io_text("The copy may not be fully written; originals kept", &error)
                     })?;
             }
-            Ok(Copied { name, originals })
+            Ok(name)
         }
         Err(error) => match remove_partial(&staging) {
             Ok(()) => Err(error),
@@ -463,69 +527,72 @@ fn copy_item(path: &Path, target: &Target, durable: bool) -> Result<Copied, Stri
     }
 }
 
-/// Copies one item. Links are copied as links and never followed.
+/// Copies one item with CopyWiz, then gives everything its own attributes,
+/// access rights and times. Links are copied as links and never followed.
 fn copy_tree(
     from: &Path,
     to: &Path,
+    found: &[Original],
     durable: bool,
-    top: bool,
-    originals: &mut Vec<Original>,
+    progress: &Progress,
 ) -> Result<(), String> {
+    let link = found.last().is_some_and(|top| top.kind == Kind::Link);
+    if link {
+        fs::read_link(from)
+            .and_then(|goal| symlink(goal, to))
+            .map_err(|error| io_text(&format!("Couldn’t copy {}", short(from)), &error))?;
+    } else {
+        crate::copying::copy(from, to, durable, progress)?;
+    }
+    for original in found {
+        let inner = original.path.strip_prefix(from).unwrap_or(Path::new(""));
+        if inner.as_os_str().is_empty() {
+            finish_item(original, to, true, durable)?;
+        } else {
+            finish_item(original, &to.join(inner), false, durable)?;
+        }
+    }
+    Ok(())
+}
+
+/// Also proves that the copy is there and complete.
+fn finish_item(original: &Original, to: &Path, top: bool, durable: bool) -> Result<(), String> {
+    let from = &original.path;
     let read = |error: io::Error| io_text(&format!("Couldn’t read {}", short(from)), &error);
     let write = |error: io::Error| io_text(&format!("Couldn’t copy {}", short(from)), &error);
+    let changed = || format!("{} changed while it was copied.", short(from));
     let metadata = fs::symlink_metadata(from).map_err(read)?;
-    let kind = metadata.file_type();
-    if kind.is_symlink() {
-        symlink(fs::read_link(from).map_err(read)?, to).map_err(write)?;
-        set_link_time(to, &metadata);
-    } else if kind.is_file() {
-        let mut source = OpenOptions::new()
+    let copied = fs::symlink_metadata(to).map_err(write)?;
+    if stamp(&metadata) != original.stamp && original.kind != Kind::Folder {
+        return Err(changed());
+    }
+    let open = |path: &Path| {
+        OpenOptions::new()
             .read(true)
             .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
-            .open(from)
-            .map_err(read)?;
-        if !source.metadata().map_err(read)?.is_file() {
-            return Err(special_text(from));
+            .open(path)
+    };
+    match original.kind {
+        Kind::Link if copied.is_symlink() => set_link_time(to, &metadata),
+        Kind::File if copied.is_file() && copied.len() == metadata.len() => {
+            let copy = open(to).map_err(write)?;
+            copy_attributes(&open(from).map_err(read)?, &copy);
+            set_mode_and_times(&copy, &metadata).map_err(write)?;
+            if durable {
+                copy.sync_all().map_err(write)?;
+            }
         }
-        let mut copy = OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .mode(0o600)
-            .open(to)
-            .map_err(write)?;
-        io::copy(&mut source, &mut copy).map_err(write)?;
-        copy_attributes(&source, &copy);
-        set_mode_and_times(&copy, &metadata).map_err(write)?;
-        if durable {
-            copy.sync_all().map_err(write)?;
+        Kind::Folder if copied.is_dir() => {
+            if let (Ok(source), Ok(copy)) = (File::open(from), File::open(to)) {
+                copy_attributes(&source, &copy);
+            }
+            // The top folder is finished by the caller, after it is renamed.
+            if !top {
+                finish_folder(to, &metadata, durable)?;
+            }
         }
-    } else if kind.is_dir() {
-        DirBuilder::new().mode(0o700).create(to).map_err(write)?;
-        for entry in fs::read_dir(from).map_err(read)? {
-            let name = entry.map_err(read)?.file_name();
-            copy_tree(
-                &from.join(&name),
-                &to.join(&name),
-                durable,
-                false,
-                originals,
-            )?;
-        }
-        if let (Ok(source), Ok(copy)) = (File::open(from), File::open(to)) {
-            copy_attributes(&source, &copy);
-        }
-        // The top folder is finished by the caller, after it is renamed.
-        if !top {
-            finish_folder(to, &metadata, durable)?;
-        }
-    } else {
-        return Err(special_text(from));
+        _ => return Err(changed()),
     }
-    originals.push(Original {
-        path: from.to_path_buf(),
-        stamp: stamp(&metadata),
-        is_dir: kind.is_dir(),
-    });
     Ok(())
 }
 
@@ -633,14 +700,14 @@ fn remove_originals(originals: &[Original]) -> usize {
     let mut kept = 0;
     for original in originals {
         let unchanged = fs::symlink_metadata(&original.path).is_ok_and(|metadata| {
-            if original.is_dir {
+            if original.kind == Kind::Folder {
                 (metadata.dev(), metadata.ino()) == (original.stamp.0, original.stamp.1)
             } else {
                 stamp(&metadata) == original.stamp
             }
         });
         let remove = || {
-            if original.is_dir {
+            if original.kind == Kind::Folder {
                 fs::remove_dir(&original.path)
             } else {
                 fs::remove_file(&original.path)

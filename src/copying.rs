@@ -1,0 +1,300 @@
+//! Copies files with CopyWiz, and shows how far a copy is.
+use std::io;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+use copywiz_core::Live;
+use eframe::egui::{self, Align2, Ui, vec2};
+use wiz_ui::transfer::{self, Action, Amount, Speed, State, Transfer};
+
+/// One copy or move, from its first look at the files to the end. The clones
+/// are one and the same.
+#[derive(Clone, Default)]
+pub struct Progress(Arc<Shared>);
+
+#[derive(Default)]
+struct Shared {
+    live: Arc<Live>,
+    work: Mutex<Work>,
+}
+
+#[derive(Default)]
+struct Work {
+    /// Set while it runs.
+    begun: Option<Instant>,
+    cut: bool,
+    places: String,
+    /// The folders the items are in.
+    from: Vec<PathBuf>,
+}
+
+impl Progress {
+    pub(crate) fn begin(&self, paths: &[PathBuf], destination: &Path, cut: bool) {
+        let mut from: Vec<_> = (paths.iter())
+            .filter_map(|path| path.parent().map(Path::to_owned))
+            .collect();
+        from.sort();
+        from.dedup();
+        let to = name(destination);
+        let places = match from.as_slice() {
+            [from] => format!("From {} to {to}", name(from)),
+            _ => format!("To {to}"),
+        };
+        if let Ok(mut work) = self.0.work.lock() {
+            *work = Work {
+                begun: Some(Instant::now()),
+                cut,
+                places,
+                from,
+            };
+        }
+    }
+
+    /// Everything that will be copied is known now.
+    pub(crate) fn expect(&self, files: u64, bytes: u64) {
+        self.0.live.expect(files, bytes);
+    }
+
+    pub(crate) fn finish(&self) {
+        if let Ok(mut work) = self.0.work.lock() {
+            work.begun = None;
+        }
+    }
+
+    pub fn stop(&self) {
+        self.0.live.stop();
+    }
+
+    pub fn stopping(&self) -> bool {
+        self.0.live.is_stopped()
+    }
+}
+
+/// The last part of a path, or all of it for a drive.
+fn name(path: &Path) -> String {
+    let name = path.file_name().unwrap_or(path.as_os_str());
+    name.to_string_lossy().into_owned()
+}
+
+/// The part of a window that shows a copy: how far it is, a graph of its speed
+/// and buttons to pause and stop it.
+pub struct Card {
+    progress: Progress,
+    speed: Speed,
+    details: bool,
+}
+
+impl Default for Card {
+    fn default() -> Self {
+        Self {
+            progress: Progress::default(),
+            speed: Speed::default(),
+            details: true,
+        }
+    }
+}
+
+/// What is done before this has passed needs no window.
+const PATIENCE: Duration = Duration::from_millis(400);
+
+impl Card {
+    /// Starts to show another copy.
+    pub fn follow(&mut self) -> Progress {
+        self.progress = Progress::default();
+        self.speed = Speed::default();
+        self.progress.clone()
+    }
+
+    /// Whether a copy has been running for long enough to be shown. Ask in every
+    /// frame, because this also remembers how fast it goes.
+    pub fn visible(&mut self, ctx: &egui::Context) -> bool {
+        let begun = (self.progress.0.work.lock()).map_or(None, |work| work.begun);
+        let Some(begun) = begun else {
+            return false;
+        };
+        let (amount, state) = self.now();
+        let time = ctx.input(|input| input.time);
+        self.speed.record(time, amount, state != State::Running);
+        ctx.request_repaint_after(Duration::from_millis(100));
+        begun.elapsed() > PATIENCE
+    }
+
+    fn now(&self) -> (Amount, State) {
+        let live = &self.progress.0.live;
+        let amount = Amount {
+            files: live.files(),
+            bytes: live.bytes(),
+        };
+        let state = if live.is_stopped() {
+            State::Stopping
+        } else if live.is_paused() {
+            State::Paused
+        } else if amount.files.1 == 0 {
+            State::Looking
+        } else {
+            State::Running
+        };
+        (amount, state)
+    }
+
+    /// Draws the copy, as wide as there is room. `roomy` is `false` where the
+    /// graph and the numbers would not fit.
+    pub fn show(&mut self, ui: &mut Ui, roomy: bool) {
+        let (amount, state) = self.now();
+        let shared = &self.progress.0;
+        let live = &shared.live;
+        let Ok(work) = shared.work.lock() else {
+            return;
+        };
+        let verb = if work.cut { "Moving" } else { "Copying" };
+        let title = match amount.files.1 {
+            0 => format!("{verb} files"),
+            files => format!("{verb} {}", transfer::files(files)),
+        };
+        let current = live.current();
+        let inner = (work.from.iter()).find_map(|from| current.strip_prefix(from).ok());
+        let transfer = Transfer {
+            title: &title,
+            places: &work.places,
+            current: &inner.unwrap_or(&current).to_string_lossy(),
+            amount,
+            speed: &self.speed,
+            state,
+            can_pause: true,
+        };
+        let mut details = self.details && roomy;
+        let action = transfer.show(ui, &mut details);
+        if roomy {
+            self.details = details;
+        }
+        match action {
+            Some(Action::Pause) => live.pause(),
+            Some(Action::Resume) => live.resume(),
+            Some(Action::Stop) => live.stop(),
+            Some(Action::Close) | None => {}
+        }
+    }
+
+    /// Draws it in a corner on top of the rest of the window.
+    pub fn show_in_corner(&mut self, ctx: &egui::Context) {
+        let colors = wiz_ui::palette(ctx);
+        let margin = 16.0;
+        let room = ctx.content_rect();
+        let width = (room.width() - 4.0 * margin).min(420.0);
+        let frame = egui::Frame::new()
+            .fill(colors.panel)
+            .stroke(egui::Stroke::new(1.0_f32, colors.line))
+            .corner_radius(10)
+            .inner_margin(margin)
+            .shadow(egui::Shadow {
+                offset: [0, 6],
+                blur: 24,
+                spread: 0,
+                color: egui::Color32::from_black_alpha(90),
+            });
+        egui::Area::new("filewiz-copy".into())
+            .anchor(Align2::RIGHT_BOTTOM, vec2(-margin, -44.0))
+            .order(egui::Order::Foreground)
+            .show(ctx, |ui| {
+                frame.show(ui, |ui| {
+                    ui.set_width(width);
+                    self.show(ui, room.height() > 540.0);
+                });
+            });
+    }
+}
+
+/// Copies one file, or everything in a folder, to a new name. `checked` reads
+/// both sides again and compares them. On an error some of it can be there.
+pub(crate) fn copy(
+    from: &Path,
+    to: &Path,
+    checked: bool,
+    progress: &Progress,
+) -> Result<(), String> {
+    let small = std::fs::metadata(from)
+        .is_ok_and(|metadata| metadata.is_file() && metadata.len() < 16 << 20);
+    let options = copywiz_core::Options {
+        // One small file does not need a team of threads.
+        threads: usize::from(small),
+        verify: checked,
+        // The caller does this on Linux, together with tags and access lists.
+        preserve_times: cfg!(windows),
+        preserve_permissions: cfg!(windows),
+        preserve_owner: false,
+        // Only the copy of Windows itself keeps every stream of a file, such as
+        // the mark that it came from the internet.
+        force_strategy: cfg!(windows).then_some(copywiz_core::CopyStrategy::OsCopy),
+        live: Some(progress.0.live.clone()),
+        ..Default::default()
+    };
+    let summary = copywiz_core::copy(from, to, &options);
+    if progress.stopping() {
+        return Err(STOPPED.into());
+    }
+    let summary = summary.map_err(|error| failed(from, &error.to_string()))?;
+    if summary.ok() {
+        return Ok(());
+    }
+    Err(match summary.errors.first() {
+        Some(error) => failed(Path::new(&error.path), &error.message),
+        None if summary.verify_mismatches > 0 => failed(from, "the copy is not the same"),
+        None => failed(from, &io::Error::other("it is incomplete").to_string()),
+    })
+}
+
+/// What a copy says that the person has stopped.
+pub(crate) const STOPPED: &str = "Stopped. Nothing was left half done.";
+
+fn failed(path: &Path, why: &str) -> String {
+    format!("Couldn’t copy “{}” ({why}).", name(path))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_copy_is_shown_until_it_ends() {
+        let context = egui::Context::default();
+        let mut card = Card::default();
+        assert!(!card.visible(&context));
+        let progress = card.follow();
+        let paths = [PathBuf::from("/home/me/Downloads/a"), "/b".into()];
+        progress.begin(&paths[..1], Path::new("/media/Backup"), false);
+        let work = || progress.0.work.lock().unwrap();
+        assert_eq!(work().places, "From Downloads to Backup");
+        assert!(!card.visible(&context));
+        work().begun = Instant::now().checked_sub(PATIENCE * 2);
+        assert!(card.visible(&context));
+        progress.finish();
+        assert!(!card.visible(&context));
+        progress.begin(&paths, Path::new("/"), true);
+        assert_eq!(work().places, "To /");
+    }
+
+    #[test]
+    fn a_folder_is_copied_and_checked() {
+        let base = std::env::temp_dir().join(format!("filewiz-copying-{}", std::process::id()));
+        let from = base.join("from");
+        std::fs::create_dir_all(from.join("deep/er")).unwrap();
+        std::fs::write(from.join("a.txt"), "one").unwrap();
+        std::fs::write(from.join("deep/er/b.bin"), vec![7; 100_000]).unwrap();
+        let progress = Progress::default();
+        progress.expect(2, 100_003);
+        copy(&from, &base.join("to"), true, &progress).unwrap();
+        assert_eq!(std::fs::read(base.join("to/a.txt")).unwrap(), b"one");
+        assert_eq!(
+            std::fs::read(base.join("to/deep/er/b.bin")).unwrap().len(),
+            100_000
+        );
+        let live = &progress.0.live;
+        assert_eq!((live.files(), live.bytes()), ((2, 2), (100_003, 100_003)));
+        assert!(copy(&base.join("missing"), &base.join("other"), false, &progress).is_err());
+        progress.stop();
+        let stopped = copy(&from, &base.join("third"), false, &progress).unwrap_err();
+        assert_eq!(stopped, STOPPED);
+        std::fs::remove_dir_all(base).unwrap();
+    }
+}

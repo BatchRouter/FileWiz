@@ -57,7 +57,8 @@ Open another tab with **Ctrl+T**. Press **Alt+P** to preview a selected file.
 - Open several folders in tabs with independent Back and Forward history.
 - Jump to system places, drives, and pinned folders. Name filters apply to the current folder.
 - Sort by name, type, modified date, or size. Use the View menu to show hidden items, use compact rows, or open the preview pane.
-- Preview supported text and image formats. Use copy, cut, paste, rename, and properties through Windows file operations. Moving files to the Recycle Bin and copying dropped items require confirmation.
+- Copy with [CopyWiz](https://github.com/BatchRouter/CopyWiz). A copy that takes a moment shows how far it is, a graph of its speed, the time that is left and the current file, with buttons to pause and stop it. On Windows, the system still does moves, and copies where it has to ask something.
+- Preview supported text and image formats. Use cut, paste, rename, and properties through Windows file operations. Moving files to the Recycle Bin and copying dropped items require confirmation.
 
 | Shortcut | Action |
 | --- | --- |
