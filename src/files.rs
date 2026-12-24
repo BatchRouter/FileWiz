@@ -30,6 +30,25 @@ const TRASH: &str = if cfg!(windows) {
 const ADDRESS_ID: &str = "filewiz-address";
 const FILTER_ID: &str = "filewiz-filter";
 
+/// What the keys for the file clipboard ask for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ClipboardKey {
+    Copy,
+    Cut,
+    Paste,
+}
+
+/// Reads the clipboard keys of this frame for another program that shows files.
+/// egui itself only reports a paste when there is text on the clipboard.
+pub fn clipboard_key(ctx: &egui::Context) -> Option<ClipboardKey> {
+    match clipboard_keys::take(ctx)? {
+        Action::Copy => Some(ClipboardKey::Copy),
+        Action::Cut => Some(ClipboardKey::Cut),
+        Action::Paste => Some(ClipboardKey::Paste),
+        _ => None,
+    }
+}
+
 pub fn run(path: PathBuf) -> Result<(), String> {
     let verify = std::env::args_os()
         .skip(2)
