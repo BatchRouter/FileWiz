@@ -362,7 +362,23 @@ pub(super) fn worker(
                         revision,
                         result: list(&path, show_hidden),
                     },
-                    Request::Open(entry) => Event::Opened(catalog::launch(&entry)),
+                    Request::Open(entry) => {
+                        // A Windows prompt can hold this up, so listings must not wait for it.
+                        let (updates, ctx) = (updates.clone(), ctx.clone());
+                        let opener =
+                            thread::Builder::new()
+                                .name("filewiz-open".into())
+                                .spawn(move || {
+                                    let _ = updates.send(Event::Opened(catalog::launch(&entry)));
+                                    ctx.request_repaint();
+                                });
+                        match opener {
+                            Ok(_) => continue,
+                            Err(error) => Event::Opened(Err(format!(
+                                "Could not open the selected item ({error})."
+                            ))),
+                        }
+                    }
                     Request::Operate { operation, refresh } => Event::Operated {
                         result: file_ops::perform(owner, operation),
                         refresh,
