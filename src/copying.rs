@@ -6,7 +6,10 @@ use std::time::{Duration, Instant};
 
 use copywiz_core::Live;
 use eframe::egui::{self, Align2, Ui, vec2};
-use wiz_ui::transfer::{self, Action, Amount, Speed, State, Transfer};
+use wiz_ui::{
+    Header, Product,
+    transfer::{self, Action, Amount, Speed, State, Transfer},
+};
 
 /// One copy or move, from its first look at the files to the end. The clones
 /// are one and the same.
@@ -83,6 +86,8 @@ pub struct Card {
     progress: Progress,
     speed: Speed,
     details: bool,
+    /// The height that its own window has room for.
+    fitted: f32,
 }
 
 impl Default for Card {
@@ -91,18 +96,22 @@ impl Default for Card {
             progress: Progress::default(),
             speed: Speed::default(),
             details: true,
+            fitted: WINDOW.y,
         }
     }
 }
 
 /// What is done before this has passed needs no window.
 const PATIENCE: Duration = Duration::from_millis(400);
+/// The size of a new window.
+const WINDOW: egui::Vec2 = vec2(470.0, 500.0);
 
 impl Card {
     /// Starts to show another copy.
     pub fn follow(&mut self) -> Progress {
         self.progress = Progress::default();
         self.speed = Speed::default();
+        self.fitted = WINDOW.y;
         self.progress.clone()
     }
 
@@ -174,6 +183,49 @@ impl Card {
             Some(Action::Stop) => live.stop(),
             Some(Action::Close) | None => {}
         }
+    }
+
+    /// Draws it in a window of its own. Closing that window stops the copy.
+    pub fn show_window(&mut self, ctx: &egui::Context) {
+        let (amount, _) = self.now();
+        let cut = (self.progress.0.work.lock()).is_ok_and(|work| work.cut);
+        let title = if cut { "Moving files" } else { "Copying files" };
+        let share = (amount.part() * 100.0).floor();
+        let builder = wiz_ui::frameless(egui::ViewportBuilder::default())
+            .with_title(format!("{share:.0}% {title}"))
+            .with_inner_size(WINDOW)
+            .with_min_inner_size([360.0, 190.0]);
+        let id = egui::ViewportId::from_hash_of("filewiz-copy");
+        ctx.show_viewport_immediate(id, builder, |ui, _| {
+            if ui.input(|input| input.viewport().close_requested()) {
+                self.progress.stop();
+            }
+            let window = ui.max_rect().size();
+            Header::new(Product::CopyWiz)
+                .title(title)
+                .window()
+                .show_inside(ui, |_| {});
+            let margin = 18.0;
+            let frame = egui::Frame::new()
+                .fill(wiz_ui::palette(ui.ctx()).panel)
+                .inner_margin(margin);
+            let used = egui::CentralPanel::default()
+                .frame(frame)
+                .show_inside(ui, |ui| {
+                    // The panel itself always fills the window.
+                    let view = ui.scope(|ui| self.show(ui, true));
+                    view.response.rect.height()
+                })
+                .inner;
+            // The window follows the details, and is the person's own size
+            // until they open or close.
+            let height = (used + wiz_ui::header::HEIGHT + 2.0 * margin).ceil();
+            if height != self.fitted {
+                self.fitted = height;
+                let size = vec2(window.x, height);
+                ui.send_viewport_cmd(egui::ViewportCommand::InnerSize(size));
+            }
+        });
     }
 
     /// Draws it in a corner on top of the rest of the window.
