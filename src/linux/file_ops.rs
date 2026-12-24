@@ -973,7 +973,10 @@ fn validate_name(name: &str) -> Result<(), String> {
 }
 
 fn io_text(context: &str, error: &io::Error) -> String {
-    format!("{context}. {error}")
+    // Without the number of the error, which only helps programmers.
+    let reason = error.to_string();
+    let reason = reason.split(" (os error").next().unwrap_or_default();
+    format!("{context}. {reason}.")
 }
 
 #[cfg(test)]
