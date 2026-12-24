@@ -66,6 +66,11 @@ impl Progress {
         }
     }
 
+    #[cfg(test)]
+    pub(crate) fn pause(&self) {
+        self.0.live.pause();
+    }
+
     pub fn stop(&self) {
         self.0.live.stop();
     }

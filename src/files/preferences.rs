@@ -18,6 +18,9 @@ pub(super) struct Preferences {
     pub compact: bool,
     #[serde(skip)]
     profile: Option<PathBuf>,
+    /// The switches as last read or saved, to tell which ones this window changed.
+    #[serde(skip)]
+    stored: [bool; 3],
 }
 
 impl Preferences {
@@ -36,12 +39,15 @@ impl Preferences {
         if verify {
             return Self::default();
         }
-        let mut settings: Self = profile
-            .as_ref()
-            .and_then(|path| fs::read(path).ok())
-            .and_then(|bytes| serde_json::from_slice(&bytes).ok())
-            .unwrap_or_default();
+        let mut settings = profile.as_deref().and_then(Self::read).unwrap_or_default();
+        settings.stored = settings.switches();
         settings.profile = profile;
+        settings
+    }
+
+    fn read(profile: &Path) -> Option<Self> {
+        let bytes = fs::read(profile).ok()?;
+        let mut settings: Self = serde_json::from_slice(&bytes).ok()?;
         // Old favorites can point to drives or shares that are offline.
         // Deduplicate and validate their shape without looking them up.
         let loaded = std::mem::take(&mut settings.favorites);
@@ -53,13 +59,51 @@ impl Preferences {
                 settings.favorites.push(path);
             }
         }
-        settings
+        Some(settings)
     }
 
-    pub fn save(&self) -> Result<(), String> {
+    fn switches(&self) -> [bool; 3] {
+        [self.show_preview, self.show_hidden, self.compact]
+    }
+
+    pub fn save(&mut self) -> Result<(), String> {
+        self.store(|_| Ok(()))
+    }
+
+    /// Every window is a program of its own, so only what this one changed goes
+    /// into the stored settings. The rest stays as another window saved it.
+    fn store(
+        &mut self,
+        change: impl FnOnce(&mut Vec<PathBuf>) -> Result<(), String>,
+    ) -> Result<(), String> {
         let Some(profile) = &self.profile else {
-            return Ok(());
+            return change(&mut self.favorites);
         };
+        let mut latest = Self::read(profile).unwrap_or_else(|| Self {
+            favorites: self.favorites.clone(),
+            show_preview: self.show_preview,
+            show_hidden: self.show_hidden,
+            compact: self.compact,
+            ..Self::default()
+        });
+        let switches = self.switches();
+        if switches[0] != self.stored[0] {
+            latest.show_preview = switches[0];
+        }
+        if switches[1] != self.stored[1] {
+            latest.show_hidden = switches[1];
+        }
+        if switches[2] != self.stored[2] {
+            latest.compact = switches[2];
+        }
+        change(&mut latest.favorites)?;
+        latest.write(profile)?;
+        self.favorites = latest.favorites;
+        self.stored = switches;
+        Ok(())
+    }
+
+    fn write(&self, profile: &Path) -> Result<(), String> {
         let parent = profile
             .parent()
             .ok_or("FileWiz settings have no profile directory.")?;
@@ -88,29 +132,24 @@ impl Preferences {
         if !valid_path(path) {
             return Err("A favorite must have a valid absolute folder path.".into());
         }
-        let previous = self.favorites.clone();
-        if let Some(index) = self
-            .favorites
-            .iter()
-            .position(|saved| same_path(saved, path))
-        {
-            self.favorites.remove(index);
-        } else {
-            if self.favorites.len() >= FAVORITES_LIMIT {
-                return Err(format!(
-                    "FileWiz supports up to {FAVORITES_LIMIT} favorite folders."
-                ));
-            }
-            if !path.is_dir() {
-                return Err("The selected favorite is not an accessible folder.".into());
-            }
-            self.favorites.push(path.to_owned());
+        // What this window shows decides, even if another one got there first.
+        let pinned = self.is_favorite(path);
+        if !pinned && !path.is_dir() {
+            return Err("The selected favorite is not an accessible folder.".into());
         }
-        if let Err(error) = self.save() {
-            self.favorites = previous;
-            return Err(error);
-        }
-        Ok(())
+        self.store(|favorites| {
+            if pinned {
+                favorites.retain(|saved| !same_path(saved, path));
+            } else if !favorites.iter().any(|saved| same_path(saved, path)) {
+                if favorites.len() >= FAVORITES_LIMIT {
+                    return Err(format!(
+                        "FileWiz supports up to {FAVORITES_LIMIT} favorite folders."
+                    ));
+                }
+                favorites.push(path.to_owned());
+            }
+            Ok(())
+        })
     }
 
     pub fn is_favorite(&self, path: &Path) -> bool {
@@ -203,6 +242,24 @@ mod tests {
                 .favorites
                 .is_empty()
         );
+    }
+
+    #[test]
+    fn saving_keeps_what_another_window_saved() {
+        let directory = ProfileDirectory::new();
+        let profile = directory.path();
+        let mut first = Preferences::load_profile(Some(profile.clone()), false);
+        let mut second = Preferences::load_profile(Some(profile.clone()), false);
+        first.toggle_favorite(&directory.0).unwrap();
+        first.compact = true;
+        first.save().unwrap();
+        second.show_preview = true;
+        second.save().unwrap();
+
+        let restored = Preferences::load_profile(Some(profile), false);
+        assert!(restored.is_favorite(&directory.0));
+        assert!(restored.compact && restored.show_preview);
+        assert!(second.is_favorite(&directory.0));
     }
 
     #[test]

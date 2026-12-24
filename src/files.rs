@@ -199,7 +199,6 @@ struct Browser {
     next_tab: u64,
     places: Vec<Entry>,
     drives: Vec<Entry>,
-    reading: bool,
     operating: bool,
     copying: crate::Card,
     opening: bool,
@@ -239,7 +238,6 @@ impl Browser {
             next_tab: 1,
             places: Vec::new(),
             drives: Vec::new(),
-            reading: false,
             operating: false,
             copying: crate::Card::default(),
             opening: false,
@@ -317,7 +315,6 @@ impl Browser {
                     revision,
                     result,
                 } => {
-                    self.reading = false;
                     if let Some(tab) = self
                         .tabs
                         .iter_mut()
@@ -349,28 +346,18 @@ impl Browser {
     }
 
     fn dispatch(&mut self) {
-        if self.reading {
-            return;
-        }
-        let queued = if self.tab().queued {
-            Some(self.active)
-        } else {
-            self.tabs.iter().position(|tab| tab.queued)
-        };
-        let Some(index) = queued else { return };
-        let tab = &mut self.tabs[index];
-        tab.queued = false;
-        self.reading = self
-            .requests
-            .send(Request::List {
+        // Each listing runs on its own, so a folder that hangs holds up no other.
+        for tab in self.tabs.iter_mut().filter(|tab| tab.queued) {
+            tab.queued = false;
+            let request = Request::List {
                 tab: tab.id,
                 revision: tab.revision,
                 path: tab.path.clone(),
                 show_hidden: tab.show_hidden,
-            })
-            .is_ok();
-        if !self.reading {
-            tab.apply_listing(Err("The FileWiz worker stopped.".into()));
+            };
+            if self.requests.send(request).is_err() {
+                tab.apply_listing(Err("The FileWiz worker stopped.".into()));
+            }
         }
     }
 
@@ -558,6 +545,17 @@ impl Browser {
         }
     }
 
+    /// Closing would cut a running copy or move off and leave it half done.
+    fn keep_open_while_busy(&mut self, ctx: &egui::Context) {
+        if self.operating && ctx.input(|input| input.viewport().close_requested()) {
+            ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+            self.status = Some((
+                "A file operation is still running. Close FileWiz when it has finished.".into(),
+                true,
+            ));
+        }
+    }
+
     fn receive_drop(&mut self, ctx: &egui::Context) {
         if self.probe.is_some() || self.dialog_open() || !self.available() {
             return;
@@ -738,16 +736,7 @@ impl eframe::App for Browser {
             self.receive_drop(ui.ctx());
         }
         let editing = Self::text_focused(ui.ctx()) || self.dialog_open() || self.settings_open;
-        // Closing stops a running copy or move, so wait for it.
-        #[cfg(target_os = "linux")]
-        if self.operating && ui.ctx().input(|input| input.viewport().close_requested()) {
-            ui.ctx()
-                .send_viewport_cmd(egui::ViewportCommand::CancelClose);
-            self.status = Some((
-                "A file operation is still running. Close FileWiz when it has finished.".into(),
-                true,
-            ));
-        }
+        self.keep_open_while_busy(ui.ctx());
         self.render(ui);
         self.keyboard(ui.ctx(), editing);
         if let Some(mut probe) = self.probe.take() {
@@ -767,6 +756,23 @@ impl eframe::App for Browser {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn closing_is_refused_while_an_operation_runs() {
+        let ctx = egui::Context::default();
+        let mut browser = Browser::new(std::env::temp_dir(), 0, &ctx, true).unwrap();
+        for operating in [true, false] {
+            browser.operating = operating;
+            let mut input = egui::RawInput::default();
+            let root = input.viewports.entry(egui::ViewportId::ROOT).or_default();
+            root.events.push(egui::ViewportEvent::Close);
+            let output = ctx.run_ui(input, |ui| browser.keep_open_while_busy(ui.ctx()));
+            let refused = output.viewport_output[&egui::ViewportId::ROOT]
+                .commands
+                .contains(&egui::ViewportCommand::CancelClose);
+            assert_eq!(refused, operating);
+        }
+    }
 
     #[test]
     fn a_late_open_result_leaves_a_running_operation_alone() {

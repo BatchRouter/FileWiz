@@ -349,6 +349,23 @@ fn originals_that_changed_after_copying_are_kept() {
 }
 
 #[test]
+fn a_copy_that_lost_a_name_is_refused() {
+    let fixture = Fixture::new();
+    let folder = fixture.dir("folder");
+    fixture.file("folder/a.txt", "one");
+    fixture.file("folder/A.txt", "two");
+    let mut originals = Vec::new();
+    scan(&folder, &mut originals).unwrap();
+    // What a drive that ignores letter case leaves behind.
+    let copy = fixture.dir("copy");
+    fixture.file("copy/a.txt", "two");
+    let error = every_name_kept(&folder, &copy, &originals).unwrap_err();
+    assert!(error.contains("letter case"), "{error}");
+    fixture.file("copy/A.txt", "one");
+    every_name_kept(&folder, &copy, &originals).unwrap();
+}
+
+#[test]
 fn mount_points_are_noticed() {
     assert!(holds_mount(Path::new("/proc")));
     assert!(holds_mount(Path::new("/dev")));

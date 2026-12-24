@@ -1,7 +1,7 @@
 //! File operations on Linux. Nothing is ever overwritten or deleted for good:
 //! a taken name gets a new one, deleting means the Trash, and a move to another
 //! file system removes each original only after its copy is safely written.
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::ffi::{CString, OsStr, OsString};
 use std::fs::{self, DirBuilder, File, FileTimes, Metadata, OpenOptions, Permissions};
 use std::io::{self, Read, Write};
@@ -543,6 +543,7 @@ fn copy_tree(
             .map_err(|error| io_text(&format!("Couldn’t copy {}", short(from)), &error))?;
     } else {
         crate::copying::copy(from, to, durable, progress)?;
+        every_name_kept(from, to, found)?;
     }
     for original in found {
         let inner = original.path.strip_prefix(from).unwrap_or(Path::new(""));
@@ -550,6 +551,31 @@ fn copy_tree(
             finish_item(original, to, true, durable)?;
         } else {
             finish_item(original, &to.join(inner), false, durable)?;
+        }
+    }
+    Ok(())
+}
+
+/// A drive that ignores letter case keeps one file for two such names, so a
+/// copied folder then holds fewer items than the original.
+fn every_name_kept(from: &Path, to: &Path, found: &[Original]) -> Result<(), String> {
+    let mut items = HashMap::new();
+    for original in found {
+        *items.entry(original.path.parent()).or_insert(0) += 1;
+    }
+    for folder in found
+        .iter()
+        .filter(|original| original.kind == Kind::Folder)
+    {
+        let inner = folder.path.strip_prefix(from).unwrap_or(Path::new(""));
+        let kept = fs::read_dir(to.join(inner))
+            .map_err(|error| io_text(&format!("Couldn’t copy {}", short(&folder.path)), &error))?
+            .count();
+        if kept < *items.get(&Some(folder.path.as_path())).unwrap_or(&0) {
+            return Err(format!(
+                "Two names in {} become one on that drive, such as names that differ only in letter case. Rename one and try again.",
+                short(&folder.path)
+            ));
         }
     }
     Ok(())
