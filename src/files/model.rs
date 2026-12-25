@@ -1,22 +1,36 @@
 use std::cmp::Ordering;
 use std::collections::{HashSet, VecDeque};
+#[cfg(any(windows, test))]
 use std::fs;
+#[cfg(windows)]
 use std::os::windows::fs::MetadataExt;
-use std::path::{Path, PathBuf};
+#[cfg(windows)]
+use std::path::Path;
+use std::path::PathBuf;
+#[cfg(windows)]
 use std::ptr::null;
 use std::sync::Arc;
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::thread;
 
 use eframe::egui;
+#[cfg(windows)]
 use windows_sys::Win32::Foundation::{FILETIME, SYSTEMTIME};
+#[cfg(windows)]
 use windows_sys::Win32::Storage::FileSystem::{
     FILE_ATTRIBUTE_DIRECTORY, FILE_ATTRIBUTE_HIDDEN, FILE_ATTRIBUTE_SYSTEM, GetLogicalDrives,
 };
+#[cfg(windows)]
 use windows_sys::Win32::System::Time::{FileTimeToSystemTime, SystemTimeToTzSpecificLocalTimeEx};
 
 use crate::catalog::{self, Entry, Kind};
 use crate::file_ops::{self, Operation};
+
+#[cfg(target_os = "linux")]
+#[path = "../linux/listing.rs"]
+mod os;
+#[cfg(target_os = "linux")]
+use os::{drives, list};
 
 const MAX_ROWS: usize = 6_000;
 const MAX_SCAN: usize = 24_000;
@@ -294,6 +308,7 @@ pub(super) enum Request {
     Open(Entry),
     Operate {
         operation: Operation,
+        progress: crate::Progress,
         refresh: bool,
     },
     Capture(&'static str, Arc<egui::ColorImage>),
@@ -315,6 +330,21 @@ pub(super) enum Event {
         refresh: bool,
     },
     Captured(bool),
+}
+
+/// Runs slow work on a thread of its own, so nothing waits behind it.
+fn on_its_own(
+    name: &str,
+    updates: &Sender<Event>,
+    ctx: &egui::Context,
+    work: impl FnOnce() -> Event + Send + 'static,
+) -> std::io::Result<()> {
+    let (updates, ctx) = (updates.clone(), ctx.clone());
+    thread::Builder::new().name(name.into()).spawn(move || {
+        let _ = updates.send(work());
+        ctx.request_repaint();
+    })?;
+    Ok(())
 }
 
 pub(super) fn worker(
@@ -357,36 +387,43 @@ pub(super) fn worker(
                         revision,
                         path,
                         show_hidden,
-                    } => Event::Listed {
+                    } => on_its_own("filewiz-list", &updates, &ctx, move || Event::Listed {
                         tab,
                         revision,
                         result: list(&path, show_hidden),
-                    },
-                    Request::Open(entry) => {
-                        // A Windows prompt can hold this up, so listings must not wait for it.
-                        let (updates, ctx) = (updates.clone(), ctx.clone());
-                        let opener =
-                            thread::Builder::new()
-                                .name("filewiz-open".into())
-                                .spawn(move || {
-                                    let _ = updates.send(Event::Opened(catalog::launch(&entry)));
-                                    ctx.request_repaint();
-                                });
-                        match opener {
-                            Ok(_) => continue,
-                            Err(error) => Event::Opened(Err(format!(
-                                "Could not open the selected item ({error})."
-                            ))),
-                        }
-                    }
-                    Request::Operate { operation, refresh } => Event::Operated {
-                        result: file_ops::perform(owner, operation),
+                    })
+                    .err()
+                    .map(|error| Event::Listed {
+                        tab,
+                        revision,
+                        result: Err(format!("Could not open folder ({error}).")),
+                    }),
+                    // A Windows prompt can hold this up.
+                    Request::Open(entry) => on_its_own("filewiz-open", &updates, &ctx, move || {
+                        Event::Opened(catalog::launch(&entry))
+                    })
+                    .err()
+                    .map(|error| {
+                        Event::Opened(Err(format!("Could not open the selected item ({error}).")))
+                    }),
+                    Request::Operate {
+                        operation,
+                        progress,
                         refresh,
-                    },
-                    Request::Capture(path, image) => {
-                        Event::Captured(crate::save_screenshot(path, &image).is_ok())
-                    }
+                    } => on_its_own("filewiz-operate", &updates, &ctx, move || Event::Operated {
+                        result: file_ops::perform_with(owner, operation, &progress),
+                        refresh,
+                    })
+                    .err()
+                    .map(|error| Event::Operated {
+                        result: Err(format!("Could not start the file operation ({error}).")),
+                        refresh: false,
+                    }),
+                    Request::Capture(path, image) => Some(Event::Captured(
+                        crate::save_screenshot(path, &image).is_ok(),
+                    )),
                 };
+                let Some(event) = event else { continue };
                 if updates.send(event).is_err() {
                     break;
                 }
@@ -396,6 +433,7 @@ pub(super) fn worker(
     Ok((requests, events))
 }
 
+#[cfg(windows)]
 fn drives() -> Vec<Entry> {
     let mask = unsafe { GetLogicalDrives() };
     (0..26)
@@ -411,6 +449,7 @@ fn drives() -> Vec<Entry> {
         .collect()
 }
 
+#[cfg(windows)]
 pub(super) fn list(path: &Path, show_hidden: bool) -> Result<Listing, String> {
     let mut listing = Listing {
         rows: Vec::new(),
@@ -468,6 +507,7 @@ pub(super) fn list(path: &Path, show_hidden: bool) -> Result<Listing, String> {
     Ok(listing)
 }
 
+#[cfg(windows)]
 fn local_date(ticks: u64) -> String {
     if ticks == 0 {
         return "—".into();
@@ -511,8 +551,46 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_folder_opens_while_a_copy_waits() {
+        let base = std::env::temp_dir().join(format!("filewiz-worker-{}", std::process::id()));
+        let to = base.join("to");
+        fs::create_dir_all(&to).unwrap();
+        fs::write(base.join("file"), "content").unwrap();
+        let ctx = egui::Context::default();
+        let (requests, events) = worker(0, &ctx, Some(base.clone())).unwrap();
+        let progress = crate::Progress::default();
+        progress.pause();
+        requests
+            .send(Request::Operate {
+                operation: Operation::Transfer {
+                    paths: vec![base.join("file")],
+                    destination: to,
+                    cut: false,
+                },
+                progress: progress.clone(),
+                refresh: false,
+            })
+            .unwrap();
+        requests
+            .send(Request::List {
+                tab: 0,
+                revision: 0,
+                path: base.clone(),
+                show_hidden: false,
+            })
+            .unwrap();
+        let wait = std::time::Duration::from_secs(5);
+        let next = || events.recv_timeout(wait).unwrap();
+        assert!(matches!(next(), Event::Places { .. }));
+        assert!(matches!(next(), Event::Listed { .. }));
+        progress.stop();
+        assert!(matches!(next(), Event::Operated { .. }));
+        fs::remove_dir_all(base).unwrap();
+    }
+
+    #[test]
     fn real_listing_filters_filenames_and_sorts_in_both_directions() {
-        let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+        let source = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
         let mut listing = list(&source, false).unwrap();
         let matches = listing.filtered(" MAIN.RS ");
         let main = matches

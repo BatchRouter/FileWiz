@@ -27,7 +27,8 @@ use windows::Win32::UI::Shell::{
 use windows::core::{HRESULT, PCWSTR, Ref, implement};
 use windows_sys::Win32::Foundation::{GlobalFree, HGLOBAL};
 use windows_sys::Win32::Storage::FileSystem::{
-    FILE_ATTRIBUTE_DIRECTORY, FILE_ATTRIBUTE_REPARSE_POINT, GetDriveTypeW,
+    FILE_ATTRIBUTE_DIRECTORY, FILE_ATTRIBUTE_HIDDEN, FILE_ATTRIBUTE_READONLY,
+    FILE_ATTRIBUTE_REPARSE_POINT, FILE_ATTRIBUTE_SYSTEM, GetDriveTypeW, SetFileAttributesW,
 };
 use windows_sys::Win32::System::DataExchange::{
     CloseClipboard, EmptyClipboard, GetClipboardData, GetClipboardSequenceNumber, OpenClipboard,
@@ -39,6 +40,9 @@ use windows_sys::Win32::System::Memory::{
 use windows_sys::Win32::System::Ole::{CF_HDROP, DROPEFFECT_COPY, DROPEFFECT_MOVE};
 use windows_sys::Win32::UI::Shell::{DROPFILES, DragQueryFileW};
 use windows_sys::Win32::UI::WindowsAndMessaging::IsWindow;
+
+use crate::Progress;
+use crate::copying::{self, STOPPED};
 
 const MAX_CLIPBOARD_ITEMS: usize = 16_384;
 const MAX_CLIPBOARD_BYTES: usize = 32 * 1024 * 1024;
@@ -81,6 +85,16 @@ pub enum Operation {
 /// Run on a worker thread. Supply the FileWiz window handle for native dialogs
 /// and clipboard ownership. The UI confirms recycling before submitting it.
 pub fn perform(owner: isize, operation: Operation) -> Result<String, String> {
+    perform_with(owner, operation, &Progress::default())
+}
+
+/// Like [`perform`]. `progress` follows a copy and can stop it. What Windows
+/// copies itself has a window of its own.
+pub fn perform_with(
+    owner: isize,
+    operation: Operation,
+    progress: &Progress,
+) -> Result<String, String> {
     let owner = HWND(owner as _);
     if let Operation::Clipboard { paths, cut } = operation {
         return put_on_clipboard(owner, paths, cut);
@@ -123,7 +137,7 @@ pub fn perform(owner: isize, operation: Operation) -> Result<String, String> {
         }
         Operation::Paste { destination } => {
             let items = read_clipboard(owner)?;
-            transfer(owner, &destination, items)
+            transfer(owner, &destination, items, progress)
         }
         Operation::Transfer {
             paths,
@@ -137,6 +151,7 @@ pub fn perform(owner: isize, operation: Operation) -> Result<String, String> {
                 cut,
                 sequence: 0,
             },
+            progress,
         ),
         Operation::Recycle { paths } => recycle(owner, paths),
         Operation::Properties { path } => {
@@ -267,7 +282,12 @@ fn is_fixed_local(path: &Path) -> bool {
     unsafe { GetDriveTypeW(root.as_ptr()) == DRIVE_FIXED }
 }
 
-fn transfer(owner: HWND, destination: &Path, clipboard: FileClipboard) -> Result<String, String> {
+fn transfer(
+    owner: HWND,
+    destination: &Path,
+    clipboard: FileClipboard,
+    progress: &Progress,
+) -> Result<String, String> {
     require_directory(destination)?;
     let paths = unique_items(clipboard.paths)?;
     let actual_destination = fs::canonicalize(destination)
@@ -298,6 +318,16 @@ fn transfer(owner: HWND, destination: &Path, clipboard: FileClipboard) -> Result
     if items.is_empty() {
         return Ok("The items are already in this folder.".to_owned());
     }
+    let mut done = 0;
+    if !clipboard.cut {
+        progress.begin(&paths, destination, false);
+        let copied = copy_plain(&paths, destination, progress);
+        progress.finish();
+        done = copied?;
+        if done == items.len() {
+            return Ok(item_status(items.len(), "Copied", "here"));
+        }
+    }
 
     let flags = if !clipboard.cut && all_from_destination {
         BASE_FLAGS | FOF_RENAMEONCOLLISION | FOFX_PRESERVEFILEEXTENSIONS
@@ -305,7 +335,7 @@ fn transfer(owner: HWND, destination: &Path, clipboard: FileClipboard) -> Result
         BASE_FLAGS
     };
     shell_operation(owner, flags, false, |operation| {
-        for item in &items {
+        for item in &items[done..] {
             unsafe {
                 if clipboard.cut {
                     operation.MoveItem(item, &folder, PCWSTR::null(), None)?;
@@ -323,6 +353,120 @@ fn transfer(owner: HWND, destination: &Path, clipboard: FileClipboard) -> Result
         Ok(item_status(items.len(), "Moved", "here"))
     } else {
         Ok(item_status(items.len(), "Copied", "here"))
+    }
+}
+
+/// Copies plain files and folders with CopyWiz and returns how many of `paths`
+/// are done. Windows does the rest: it asks about names that are taken and files
+/// that are in use, can get administrator rights and knows every kind of link.
+fn copy_plain(paths: &[PathBuf], destination: &Path, progress: &Progress) -> Result<usize, String> {
+    let mut names = HashSet::new();
+    let mut targets = Vec::with_capacity(paths.len());
+    for path in paths {
+        let name = path.file_name().unwrap_or_default();
+        let target = destination.join(name);
+        let free = names.insert(name.to_string_lossy().to_lowercase());
+        if !free || fs::symlink_metadata(&target).is_ok() {
+            return Ok(0);
+        }
+        targets.push(target);
+    }
+    let mut found = Found::default();
+    for path in paths {
+        if progress.stopping() {
+            return Err(STOPPED.to_owned());
+        }
+        if !found.look(path) {
+            return Ok(0);
+        }
+    }
+    progress.expect(found.files, found.bytes);
+    for (done, (path, target)) in paths.iter().zip(&targets).enumerate() {
+        let is_dir = path.is_dir();
+        // Taking the name first makes sure that nothing is replaced.
+        let taken = if is_dir {
+            fs::create_dir(target)
+        } else {
+            fs::OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .open(target)
+                .map(drop)
+        };
+        if taken.is_err() {
+            return Ok(done);
+        }
+        if copying::copy(path, target, false, progress).is_err() {
+            let removed = if is_dir {
+                fs::remove_dir_all(target)
+            } else {
+                fs::remove_file(target)
+            };
+            if let Err(error) = removed {
+                return Err(io_text("Couldn’t remove an unfinished copy", &error));
+            }
+            if progress.stopping() {
+                return Err(STOPPED.to_owned());
+            }
+            return Ok(done);
+        }
+        for (folder, attributes) in &found.folders {
+            if let Ok(inner) = folder.strip_prefix(path) {
+                let folder: Vec<u16> = (target.join(inner).as_os_str().encode_wide())
+                    .chain([0])
+                    .collect();
+                // The folder itself is there, so this is not worth an error.
+                unsafe { SetFileAttributesW(folder.as_ptr(), *attributes) };
+            }
+        }
+    }
+    Ok(paths.len())
+}
+
+/// What there is to copy.
+#[derive(Default)]
+struct Found {
+    files: u64,
+    bytes: u64,
+    /// Hidden and system folders, and folders with an icon of their own.
+    folders: Vec<(PathBuf, u32)>,
+}
+
+impl Found {
+    /// Counts everything in `path`. `false` when there are links in it or when
+    /// not all of it can be read.
+    fn look(&mut self, path: &Path) -> bool {
+        let Ok(metadata) = fs::symlink_metadata(path) else {
+            return false;
+        };
+        let mut open = vec![(path.to_owned(), metadata)];
+        while let Some((path, metadata)) = open.pop() {
+            let attributes = metadata.file_attributes();
+            if attributes & FILE_ATTRIBUTE_REPARSE_POINT != 0 {
+                return false;
+            }
+            if !metadata.is_dir() {
+                self.files += 1;
+                self.bytes += metadata.len();
+                continue;
+            }
+            let Ok(entries) = fs::read_dir(&path) else {
+                return false;
+            };
+            for entry in entries {
+                let Ok(entry) = entry else { return false };
+                // This does not follow links.
+                let Ok(metadata) = entry.metadata() else {
+                    return false;
+                };
+                open.push((entry.path(), metadata));
+            }
+            let special = FILE_ATTRIBUTE_HIDDEN | FILE_ATTRIBUTE_SYSTEM | FILE_ATTRIBUTE_READONLY;
+            if attributes & special != 0 {
+                self.folders.push((path, attributes & special));
+            }
+        }
+        true
     }
 }
 
@@ -888,6 +1032,50 @@ mod tests {
         ] {
             assert!(validate_name(valid).is_ok(), "{valid:?}");
         }
+    }
+
+    #[test]
+    fn plain_copies_keep_streams_and_hidden_folders_and_replace_nothing() {
+        let base = std::env::temp_dir().join(format!("filewiz-plain-{}", std::process::id()));
+        let (from, to) = (base.join("from"), base.join("to"));
+        let hidden = from.join("hidden");
+        fs::create_dir_all(&hidden).unwrap();
+        fs::create_dir(&to).unwrap();
+        fs::write(hidden.join("inner.txt"), "inner").unwrap();
+        let single = base.join("single.txt");
+        fs::write(&single, "single").unwrap();
+        fs::write(base.join("single.txt:mark"), "from the internet").unwrap();
+        let name: Vec<u16> = hidden.as_os_str().encode_wide().chain([0]).collect();
+        assert!(unsafe { SetFileAttributesW(name.as_ptr(), FILE_ATTRIBUTE_HIDDEN) } != 0);
+
+        let paths = [from.clone(), single.clone()];
+        assert_eq!(copy_plain(&paths, &to, &Progress::default()), Ok(2));
+        assert_eq!(
+            fs::read(to.join("from/hidden/inner.txt")).unwrap(),
+            b"inner"
+        );
+        assert_eq!(
+            fs::read(to.join("single.txt:mark")).unwrap(),
+            b"from the internet"
+        );
+        let attributes = |path: &Path| fs::metadata(path).unwrap().file_attributes();
+        assert_ne!(
+            attributes(&to.join("from/hidden")) & FILE_ATTRIBUTE_HIDDEN,
+            0
+        );
+
+        // Names that are taken are a question for the person.
+        fs::write(to.join("single.txt"), "changed").unwrap();
+        fs::remove_dir_all(to.join("from")).unwrap();
+        assert_eq!(copy_plain(&paths, &to, &Progress::default()), Ok(0));
+        assert_eq!(fs::read(to.join("single.txt")).unwrap(), b"changed");
+        assert!(!to.join("from").exists());
+
+        let stopped = Progress::default();
+        stopped.stop();
+        assert_eq!(copy_plain(&[from], &to, &stopped), Err(STOPPED.to_owned()));
+        assert!(!to.join("from").exists());
+        fs::remove_dir_all(base).unwrap();
     }
 
     #[test]

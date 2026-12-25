@@ -1,16 +1,27 @@
+#[cfg(windows)]
 use std::ffi::OsString;
-use std::fs::{File, Metadata, OpenOptions};
+use std::fs::File;
+#[cfg(windows)]
+use std::fs::Metadata;
+#[cfg(windows)]
+use std::fs::OpenOptions;
 use std::io::{Cursor, Read};
+#[cfg(windows)]
 use std::os::windows::ffi::{OsStrExt, OsStringExt};
+#[cfg(windows)]
 use std::os::windows::fs::{MetadataExt, OpenOptionsExt};
+#[cfg(windows)]
 use std::os::windows::io::AsRawHandle;
-use std::path::{Component, Path, PathBuf, Prefix};
+#[cfg(windows)]
+use std::path::{Component, Prefix};
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{self, Receiver, SyncSender};
 use std::sync::{Arc, Mutex};
 
 use eframe::egui::{self, ColorImage, Context, RichText, Stroke, TextureHandle, Ui, vec2};
 use image::{ImageFormat, ImageReader, Limits};
+#[cfg(windows)]
 use windows_sys::Win32::Storage::FileSystem::{
     FILE_ATTRIBUTE_OFFLINE, FILE_ATTRIBUTE_RECALL_ON_DATA_ACCESS, FILE_ATTRIBUTE_RECALL_ON_OPEN,
     FILE_ATTRIBUTE_REPARSE_POINT, FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_NO_RECALL,
@@ -24,19 +35,28 @@ use wiz_ui::{
 
 use super::model::byte_size;
 
+#[cfg(target_os = "linux")]
+#[path = "../linux/preview.rs"]
+mod os;
+#[cfg(target_os = "linux")]
+use os::{local_file, open_data};
+
 fn colors() -> wiz_ui::Palette {
     wiz_ui::theme::current(Product::CoreWiz)
 }
+#[cfg(windows)]
 const DRIVE_FIXED: u32 = 3;
 const MAX_TEXT: usize = 32 * 1024;
 const MAX_IMAGE_BYTES: usize = 12 * 1024 * 1024;
 const MAX_IMAGE_EDGE: u32 = 4096;
 const MAX_IMAGE_PIXELS: u64 = 8_000_000;
 const MAX_THUMBNAIL_EDGE: u32 = 720;
+#[cfg(windows)]
 const SKIP_ATTRIBUTES: u32 = FILE_ATTRIBUTE_OFFLINE
     | FILE_ATTRIBUTE_REPARSE_POINT
     | FILE_ATTRIBUTE_RECALL_ON_OPEN
     | FILE_ATTRIBUTE_RECALL_ON_DATA_ACCESS;
+#[cfg(windows)]
 const SAFE_OPEN_FLAGS: u32 = FILE_FLAG_OPEN_REPARSE_POINT | FILE_FLAG_OPEN_NO_RECALL;
 
 #[derive(Default)]
@@ -301,6 +321,7 @@ fn load(path: &Path, cancelled: impl Fn() -> bool) -> Content<ColorImage> {
     }
 }
 
+#[cfg(windows)]
 fn local_file(
     path: &Path,
     cancelled: &impl Fn() -> bool,
@@ -425,21 +446,27 @@ fn read_content(
     if cancelled() {
         return Err("Select a file to preview it.");
     }
-    let file = OpenOptions::new()
-        .read(true)
-        .custom_flags(SAFE_OPEN_FLAGS)
-        .open(path)
-        .map_err(|_| "FileWiz could not read this file.")?;
-    let metadata = file
-        .metadata()
-        .map_err(|_| "FileWiz could not read this file.")?;
-    if unsafe { GetFileType(file.as_raw_handle()) } != FILE_TYPE_DISK
-        || metadata.file_attributes() & SKIP_ATTRIBUTES != 0
-        || !metadata.is_file()
-        || cancelled()
-    {
-        return Err("This file is no longer available for preview.");
-    }
+    #[cfg(windows)]
+    let file = {
+        let file = OpenOptions::new()
+            .read(true)
+            .custom_flags(SAFE_OPEN_FLAGS)
+            .open(path)
+            .map_err(|_| "FileWiz could not read this file.")?;
+        let metadata = file
+            .metadata()
+            .map_err(|_| "FileWiz could not read this file.")?;
+        if unsafe { GetFileType(file.as_raw_handle()) } != FILE_TYPE_DISK
+            || metadata.file_attributes() & SKIP_ATTRIBUTES != 0
+            || !metadata.is_file()
+            || cancelled()
+        {
+            return Err("This file is no longer available for preview.");
+        }
+        file
+    };
+    #[cfg(target_os = "linux")]
+    let file = open_data(path)?;
     drop(handles);
     let mut bytes = Vec::new();
     file.take(limit as u64 + 1)

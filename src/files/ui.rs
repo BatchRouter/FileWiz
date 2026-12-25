@@ -20,17 +20,19 @@ const COMPACT_ROW_HEIGHT: f32 = 24.0;
 
 impl Browser {
     pub(super) fn render(&mut self, ui: &mut Ui) {
-        Header::new(Product::FileWiz).show_inside(ui, |bar| {
-            bar.leading(|ui| self.tab_bar(ui));
-            bar.trailing(|ui| {
-                if ui
-                    .add(Button::icon(Icon::Settings, "Settings (Ctrl+,)"))
-                    .clicked()
-                {
-                    self.settings_open = true;
-                }
+        Header::new(Product::FileWiz)
+            .window()
+            .show_inside(ui, |bar| {
+                bar.leading(|ui| self.tab_bar(ui));
+                bar.trailing(|ui| {
+                    if ui
+                        .add(Button::icon(Icon::Settings, "Settings (Ctrl+,)"))
+                        .clicked()
+                    {
+                        self.settings_open = true;
+                    }
+                });
             });
-        });
         egui::Panel::top("filewiz-navigation")
             .frame(panel(colors().panel, 8))
             .show_inside(ui, |ui| self.navigation_bar(ui));
@@ -65,7 +67,20 @@ impl Browser {
         egui::CentralPanel::default()
             .frame(panel(colors().panel, 13))
             .show_inside(ui, |ui| self.listing(ui));
+        if self.operating {
+            // The worker can still be about to begin, so look again soon.
+            ui.request_repaint_after(std::time::Duration::from_millis(100));
+            if self.copying.visible(ui.ctx()) {
+                self.copying.show_in_corner(ui.ctx());
+            }
+        }
         self.show_prompt(ui.ctx());
+        #[cfg(target_os = "linux")]
+        if let Some(properties) = &mut self.properties
+            && !properties.show(ui.ctx())
+        {
+            self.properties = None;
+        }
         self.show_settings(ui.ctx());
     }
 
@@ -247,7 +262,11 @@ impl Browser {
             let mut fixture_address;
             let value = if self.probe.is_some() {
                 let part = path_label(&self.tab().path);
-                fixture_address = format!("C:\\Wiz Demo\\{part}");
+                fixture_address = if cfg!(windows) {
+                    format!("C:\\Wiz Demo\\{part}")
+                } else {
+                    format!("/home/demo/{part}")
+                };
                 &mut fixture_address
             } else {
                 &mut self.tab_mut().address
@@ -264,12 +283,17 @@ impl Browser {
                 .clicked()
                 || enter
             {
+                #[cfg(windows)]
                 let path = PathBuf::from(self.tab().address.trim().trim_matches('"'));
+                #[cfg(target_os = "linux")]
+                let path = typed_path(&self.tab().path, &self.tab().address);
                 if path.is_absolute() {
                     self.status = None;
                     self.tab_mut().navigate(path);
                 } else {
-                    self.status = Some(("Enter an absolute path, such as C:\\Users.".into(), true));
+                    let example = if cfg!(windows) { "C:\\Users" } else { "/home" };
+                    let hint = format!("Enter an absolute path, such as {example}.");
+                    self.status = Some((hint, true));
                 }
             }
             ui.add_space(2.0);
@@ -590,9 +614,9 @@ impl Browser {
         let summary = match &tab.listing {
             Some(listing) => {
                 let mut summary = format!(
-                    "{} folders  ·  {} files",
-                    listing.folders,
-                    listing.rows.len() - listing.folders
+                    "{}  ·  {}",
+                    counted(listing.folders, "folder"),
+                    counted(listing.rows.len() - listing.folders, "file")
                 );
                 if !tab.selection.is_empty() {
                     summary.push_str(&format!("  ·  {} selected", tab.selection.len()));
@@ -645,7 +669,8 @@ impl Browser {
                 let title = match &prompt {
                     Prompt::New { .. } => "New folder",
                     Prompt::Rename { .. } => "Rename",
-                    Prompt::Recycle { .. } => "Move to Recycle Bin",
+                    Prompt::Recycle { .. } if cfg!(windows) => "Move to Recycle Bin",
+                    Prompt::Recycle { .. } => "Move to Trash",
                     Prompt::CopyDrop { .. } => "Copy dropped items",
                 };
                 ui.label(fonts::heading(ui.ctx(), title).size(19.0));
@@ -685,7 +710,7 @@ impl Browser {
                     }
                     Prompt::Recycle { label, .. } => {
                         ui.label(label.as_str());
-                        (true, "Move to Recycle Bin")
+                        (true, title)
                     }
                     Prompt::CopyDrop { paths, destination } => {
                         if paths.len() == 1 {
@@ -965,11 +990,16 @@ fn file_icon(path: &Path) -> Icon {
     }
 }
 
+fn counted(count: usize, noun: &str) -> String {
+    let end = if count == 1 { "" } else { "s" };
+    format!("{count} {noun}{end}")
+}
+
+/// Panels draw one line between each other, so the frame has none.
 fn panel(fill: Color32, margin: i8) -> egui::Frame {
     egui::Frame::new()
         .fill(fill)
         .inner_margin(egui::Margin::same(margin))
-        .stroke(Stroke::new(1.0_f32, colors().line))
 }
 
 fn paint_icon(ui: &Ui, at: egui::Pos2, icon: Icon, color: Color32) {
@@ -1038,4 +1068,27 @@ fn labeled_button(ui: &mut Ui, icon: Icon, label: &str, enabled: bool, selected:
     );
     cell_text(ui, rect, label, 30.0, color, true);
     response
+}
+
+/// The folder an address means. An unedited address keeps the exact path, which
+/// matters for names that are not UTF-8; spaces can be part of a real name.
+#[cfg(target_os = "linux")]
+fn typed_path(current: &Path, text: &str) -> PathBuf {
+    if text == current.to_string_lossy() {
+        return current.to_owned();
+    }
+    // Look on disk only when trimming would change something.
+    let trimmed = text.trim().trim_matches('"');
+    let text = if trimmed != text && Path::new(text).is_dir() {
+        text
+    } else {
+        trimmed
+    };
+    if let Some(rest) = text.strip_prefix('~')
+        && (rest.is_empty() || rest.starts_with('/'))
+        && let Some(home) = crate::native::home()
+    {
+        return home.join(rest.trim_start_matches('/'));
+    }
+    PathBuf::from(text)
 }

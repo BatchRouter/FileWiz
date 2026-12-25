@@ -1,9 +1,11 @@
 use std::fs::{self, FileType, OpenOptions};
 use std::io::{self, Write};
+#[cfg(windows)]
 use std::os::windows::fs::MetadataExt;
 use std::path::Path;
 use std::time::{SystemTime, UNIX_EPOCH};
 
+#[cfg(windows)]
 use windows_sys::Win32::Storage::FileSystem::FILE_ATTRIBUTE_REPARSE_POINT;
 
 use crate::file_ops::{Operation, perform};
@@ -152,9 +154,19 @@ fn expect_missing(path: &Path) -> Result<(), String> {
     Ok(())
 }
 
+#[cfg(windows)]
+fn is_link(metadata: &fs::Metadata) -> bool {
+    metadata.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0
+}
+
+#[cfg(not(windows))]
+fn is_link(metadata: &fs::Metadata) -> bool {
+    metadata.is_symlink()
+}
+
 fn local_entry(path: &Path) -> Result<Option<FileType>, String> {
     match fs::symlink_metadata(path) {
-        Ok(metadata) if metadata.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0 => {
+        Ok(metadata) if is_link(&metadata) => {
             Err(format!("Unexpected reparse point at {}.", path.display()))
         }
         Ok(metadata) => Ok(Some(metadata.file_type())),
@@ -205,5 +217,13 @@ fn remove_fixture_file(path: &Path) -> Result<(), String> {
         }
         Some(_) => Err(format!("Unexpected item at {}.", path.display())),
         None => Ok(()),
+    }
+}
+
+#[cfg(all(test, target_os = "linux"))]
+mod tests {
+    #[test]
+    fn the_unicode_operations_probe_passes() {
+        super::run().unwrap();
     }
 }
