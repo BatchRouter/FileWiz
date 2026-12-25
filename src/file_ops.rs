@@ -377,10 +377,11 @@ fn copy_plain(paths: &[PathBuf], destination: &Path, progress: &Progress) -> Res
     }
     let mut found = Found::default();
     for path in paths {
+        let plain = found.look(path, progress);
         if progress.stopping() {
             return Err(STOPPED.to_owned());
         }
-        if !found.look(path) {
+        if !plain {
             return Ok(0);
         }
     }
@@ -542,13 +543,16 @@ struct Found {
 
 impl Found {
     /// Counts everything in `path`. `false` when there are links in it or when
-    /// not all of it can be read.
-    fn look(&mut self, path: &Path) -> bool {
+    /// not all of it can be read. A stop ends it early.
+    fn look(&mut self, path: &Path, progress: &Progress) -> bool {
         let Ok(metadata) = fs::symlink_metadata(path) else {
             return false;
         };
         let mut open = vec![(path.to_owned(), metadata)];
         while let Some((path, metadata)) = open.pop() {
+            if progress.stopping() {
+                return false;
+            }
             let attributes = metadata.file_attributes();
             if attributes & FILE_ATTRIBUTE_REPARSE_POINT != 0 {
                 return false;
@@ -1188,6 +1192,8 @@ mod tests {
 
         let stopped = Progress::default();
         stopped.stop();
+        let mut found = Found::default();
+        assert!(!found.look(&from, &stopped) && found.files == 0);
         assert_eq!(copy_plain(&[from], &to, &stopped), Err(STOPPED.to_owned()));
         assert_eq!(names(&to), ["single.txt"]);
         remove_partial(&base).unwrap();

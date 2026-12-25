@@ -17,6 +17,7 @@ use std::time::{Duration, Instant};
 mod clipboard;
 
 use crate::Progress;
+use crate::copying::STOPPED;
 use clipboard::Files;
 
 const MAX_ITEMS: usize = 16_384;
@@ -223,7 +224,7 @@ fn transfer_items(
         }
         let mut found = Vec::new();
         if !cut || metadata.dev() != device {
-            scan(path, &mut found)?;
+            scan(path, &mut found, progress)?;
         }
         items.push((path, metadata, same_folder, found));
     }
@@ -250,7 +251,9 @@ fn transfer_items(
             is_dir: metadata.is_dir(),
             same_folder: *same_folder,
         };
-        let result = if cut {
+        let result = if progress.stopping() {
+            Err(STOPPED.to_owned())
+        } else if cut {
             move_item(path, &target, found, progress)
         } else {
             copy_item(path, &target, found, false, progress)
@@ -297,13 +300,17 @@ fn inside(folder: &Path, source: &Metadata) -> bool {
 
 /// Lists everything below `path`, children before their folder. Refuses what
 /// cannot be copied before anything is changed.
-fn scan(path: &Path, found: &mut Vec<Original>) -> Result<(), String> {
+fn scan(path: &Path, found: &mut Vec<Original>, progress: &Progress) -> Result<(), String> {
+    if progress.stopping() {
+        return Err(STOPPED.to_owned());
+    }
     let read = |error: io::Error| io_text(&format!("Couldn’t read {}", short(path)), &error);
     let metadata = fs::symlink_metadata(path).map_err(read)?;
     let kind = metadata.file_type();
     let kind = if kind.is_dir() {
         for entry in fs::read_dir(path).map_err(read)? {
-            scan(&path.join(entry.map_err(read)?.file_name()), found)?;
+            let name = entry.map_err(read)?.file_name();
+            scan(&path.join(name), found, progress)?;
         }
         Kind::Folder
     } else if kind.is_symlink() {
@@ -410,7 +417,7 @@ fn move_item(
     // Two folders of one drive can still be different file systems.
     let mut missed = Vec::new();
     let found = if found.is_empty() {
-        scan(path, &mut missed)?;
+        scan(path, &mut missed, progress)?;
         &missed
     } else {
         found

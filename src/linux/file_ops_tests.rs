@@ -251,7 +251,7 @@ fn a_private_folder_is_private_before_it_gets_its_name() {
     for (original, staged) in [(0o700, 0o700), (0o550, 0o750)] {
         set_mode(&folder, original);
         let mut found = Vec::new();
-        scan(&folder, &mut found).unwrap();
+        scan(&folder, &mut found, &Progress::default()).unwrap();
         let copy = fixture.0.join(format!("copy-{original:o}"));
         copy_tree(&folder, &copy, &found, false, &Progress::default()).unwrap();
         assert_eq!(mode(&copy), staged);
@@ -305,6 +305,25 @@ fn a_slash_after_a_link_does_not_mean_the_folder_behind_it() {
         );
         assert_eq!(read(&kept), "kept");
     }
+}
+
+#[test]
+fn a_stop_ends_the_look_ahead_and_every_move() {
+    let fixture = Fixture::new();
+    let root = tree(&fixture);
+    let link = root.join("file-link");
+    let to = fixture.dir("to");
+    let stopped = Progress::default();
+    stopped.stop();
+    let mut found = Vec::new();
+    assert_eq!(scan(&root, &mut found, &stopped), Err(STOPPED.to_owned()));
+    assert!(found.is_empty());
+    for (path, cut) in [(&root, true), (&link, true), (&link, false)] {
+        let result = super::transfer(&to, vec![path.clone()], cut, &stopped);
+        assert_eq!(result, Err(STOPPED.to_owned()));
+    }
+    assert!(names(&to).is_empty());
+    check_tree(&root, &fixture);
 }
 
 #[test]
@@ -387,7 +406,7 @@ fn originals_that_changed_after_copying_are_kept() {
     let changed = fixture.file("folder/changed.txt", "before");
     fixture.file("folder/same.txt", "same");
     let mut originals = Vec::new();
-    scan(&folder, &mut originals).unwrap();
+    scan(&folder, &mut originals, &Progress::default()).unwrap();
     let copy = fixture.0.join("copy");
     copy_tree(&folder, &copy, &originals, false, &Progress::default()).unwrap();
     fs::write(&changed, "written while moving").unwrap();
@@ -403,7 +422,7 @@ fn a_copy_that_lost_a_name_is_refused() {
     fixture.file("folder/a.txt", "one");
     fixture.file("folder/A.txt", "two");
     let mut originals = Vec::new();
-    scan(&folder, &mut originals).unwrap();
+    scan(&folder, &mut originals, &Progress::default()).unwrap();
     // What a drive that ignores letter case leaves behind.
     let copy = fixture.dir("copy");
     fixture.file("copy/a.txt", "two");
