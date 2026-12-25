@@ -23,7 +23,7 @@ Run in PowerShell from the folder where you want the preview files.
     $folder = (New-Item -ItemType Directory ('FileWiz-v0.1.6-' + [guid]::NewGuid().ToString('N').Substring(0, 8))).FullName
     $zip = Join-Path $folder 'FileWiz-windows-x64.zip'
     Invoke-WebRequest 'https://github.com/BatchRouter/FileWiz/releases/download/v0.1.6/FileWiz-windows-x64.zip' -UseBasicParsing -OutFile $zip
-    $expected = 'f4aa0684e9172d02aaea687f805a1151b5317ea8091b04ed7e555107ac6781e9'
+    $expected = '70faba622742aa2373d1c56312a046a6e00f89d0cafe2094f24f1fcb34aa12c3'
     if ((Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash -ne $expected) { throw 'ZIP checksum mismatch' }
     Expand-Archive -LiteralPath $zip -DestinationPath $folder
     & (Join-Path $folder 'FileWiz.exe')
