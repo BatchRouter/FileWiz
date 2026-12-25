@@ -102,6 +102,8 @@ cargo build --release --locked
 
 Run `target\release\filewiz.exe` after building.
 
+To see changes in the window while you write them, use [live mode](https://github.com/BatchRouter/CoreWiz/blob/dev/AI/instructions/live.md) from CoreWiz.
+
 ## The Wiz family
 
 FileWiz browses and manages files. [CopyWiz](https://github.com/BatchRouter/CopyWiz) does the copying, [ShellWiz](https://github.com/BatchRouter/ShellWiz) is the taskbar and the desktop, and [ZipWiz](https://github.com/BatchRouter/ZipWiz) handles archives. Explore the suite on [StartWiz](https://batchrouter.github.io/StartWiz/), read its [DocWiz documentation](https://batchrouter.github.io/DocWiz/), or set up a development workspace with [CoreWiz](https://github.com/BatchRouter/CoreWiz).
