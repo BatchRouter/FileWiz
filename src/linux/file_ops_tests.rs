@@ -284,6 +284,30 @@ fn a_folder_cannot_go_into_itself() {
 }
 
 #[test]
+fn a_slash_after_a_link_does_not_mean_the_folder_behind_it() {
+    let fixture = Fixture::new();
+    let kept = fixture.file("real/kept.txt", "kept");
+    let to = fixture.dir("to");
+    let other = fixture.other_device();
+    for destination in [Some(&to), other.as_ref().map(|other| &other.0)] {
+        let Some(destination) = destination else {
+            continue;
+        };
+        let link = fixture.0.join("link");
+        symlink("real", &link).unwrap();
+        let mut slash = link.clone().into_os_string();
+        slash.push("/");
+        transfer(destination, vec![slash.into()], true).unwrap();
+        assert!(fs::symlink_metadata(&link).is_err());
+        assert_eq!(
+            fs::read_link(destination.join("link")).unwrap(),
+            Path::new("real")
+        );
+        assert_eq!(read(&kept), "kept");
+    }
+}
+
+#[test]
 fn special_files_are_refused_before_anything_changes() {
     let fixture = Fixture::new();
     let good = fixture.file("good.txt", "good");

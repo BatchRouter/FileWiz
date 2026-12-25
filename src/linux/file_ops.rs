@@ -989,6 +989,8 @@ fn unique_items(paths: Vec<PathBuf>) -> Result<Vec<PathBuf>, String> {
     let mut result = Vec::with_capacity(paths.len());
     for path in paths {
         validate_path(&path)?;
+        // With a slash at its end, the name of a link means the folder behind it.
+        let path: PathBuf = path.components().collect();
         if seen.insert(path.clone()) {
             result.push(path);
         }
