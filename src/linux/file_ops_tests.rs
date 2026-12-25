@@ -259,6 +259,15 @@ fn a_private_folder_is_private_before_it_gets_its_name() {
 }
 
 #[test]
+fn a_drive_may_refuse_permissions_and_times() {
+    let result = |code| if_supported(Err(io::Error::from_raw_os_error(code)));
+    for refused in [libc::EPERM, libc::EOPNOTSUPP, libc::ENOSYS] {
+        assert!(result(refused).is_ok());
+    }
+    assert!(result(libc::EIO).is_err());
+}
+
+#[test]
 fn a_folder_cannot_go_into_itself() {
     let fixture = Fixture::new();
     let folder = fixture.dir("folder");

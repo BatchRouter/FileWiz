@@ -644,13 +644,7 @@ fn set_mode_and_times(copy: &File, source: &Metadata) -> io::Result<()> {
     if source.uid() != unsafe { libc::geteuid() } {
         mode &= 0o1777;
     }
-    // Some file systems, such as FAT, keep no permissions.
-    match copy.set_permissions(Permissions::from_mode(mode)) {
-        Err(error) if !matches!(error.raw_os_error(), Some(libc::EPERM | libc::EOPNOTSUPP)) => {
-            return Err(error);
-        }
-        _ => {}
-    }
+    if_supported(copy.set_permissions(Permissions::from_mode(mode)))?;
     let mut times = FileTimes::new();
     if let Ok(time) = source.modified() {
         times = times.set_modified(time);
@@ -658,7 +652,23 @@ fn set_mode_and_times(copy: &File, source: &Metadata) -> io::Result<()> {
     if let Ok(time) = source.accessed() {
         times = times.set_accessed(time);
     }
-    copy.set_times(times)
+    if_supported(copy.set_times(times))
+}
+
+/// Some file systems, such as FAT or a phone, keep no permissions or times. The
+/// copy is complete without them.
+fn if_supported(result: io::Result<()>) -> io::Result<()> {
+    match result {
+        Err(error)
+            if matches!(
+                error.raw_os_error(),
+                Some(libc::EPERM | libc::EOPNOTSUPP | libc::ENOSYS)
+            ) =>
+        {
+            Ok(())
+        }
+        result => result,
+    }
 }
 
 fn set_link_time(link: &Path, source: &Metadata) {
