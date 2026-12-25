@@ -1,13 +1,14 @@
 use std::collections::HashSet;
 use std::ffi::OsString;
 use std::fs;
+use std::io;
 use std::mem::size_of;
 use std::os::windows::ffi::{OsStrExt, OsStringExt};
 use std::os::windows::fs::MetadataExt;
 use std::path::{Component, Path, PathBuf, Prefix};
 use std::ptr::{copy_nonoverlapping, null_mut};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, AtomicI32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU64, Ordering};
 use std::thread;
 use std::time::Duration;
 
@@ -27,7 +28,9 @@ use windows::Win32::UI::Shell::{
 use windows::core::{HRESULT, PCWSTR, Ref, implement};
 use windows_sys::Win32::Foundation::{GlobalFree, HGLOBAL};
 use windows_sys::Win32::Storage::FileSystem::{
-    FILE_ATTRIBUTE_DIRECTORY, FILE_ATTRIBUTE_REPARSE_POINT, GetDriveTypeW,
+    FILE_ATTRIBUTE_DIRECTORY, FILE_ATTRIBUTE_HIDDEN, FILE_ATTRIBUTE_NORMAL,
+    FILE_ATTRIBUTE_READONLY, FILE_ATTRIBUTE_REPARSE_POINT, FILE_ATTRIBUTE_SYSTEM, GetDriveTypeW,
+    MoveFileExW, SetFileAttributesW,
 };
 use windows_sys::Win32::System::DataExchange::{
     CloseClipboard, EmptyClipboard, GetClipboardData, GetClipboardSequenceNumber, OpenClipboard,
@@ -40,10 +43,15 @@ use windows_sys::Win32::System::Ole::{CF_HDROP, DROPEFFECT_COPY, DROPEFFECT_MOVE
 use windows_sys::Win32::UI::Shell::{DROPFILES, DragQueryFileW};
 use windows_sys::Win32::UI::WindowsAndMessaging::IsWindow;
 
+use crate::Progress;
+use crate::copying::{self, STOPPED};
+
 const MAX_CLIPBOARD_ITEMS: usize = 16_384;
 const MAX_CLIPBOARD_BYTES: usize = 32 * 1024 * 1024;
 const MAX_PATH_UNITS: usize = 32_767;
 const DRIVE_FIXED: u32 = 3;
+const PARTIAL: &str = ".filewiz-partial-";
+static SEQUENCE: AtomicU64 = AtomicU64::new(0);
 const BASE_FLAGS: FILEOPERATION_FLAGS = FILEOPERATION_FLAGS(
     FOFX_ADDUNDORECORD.0 | FOF_NORECURSEREPARSE.0 | FOF_NO_CONNECTED_ELEMENTS.0,
 );
@@ -81,6 +89,16 @@ pub enum Operation {
 /// Run on a worker thread. Supply the FileWiz window handle for native dialogs
 /// and clipboard ownership. The UI confirms recycling before submitting it.
 pub fn perform(owner: isize, operation: Operation) -> Result<String, String> {
+    perform_with(owner, operation, &Progress::default())
+}
+
+/// Like [`perform`]. `progress` follows a copy and can stop it. What Windows
+/// copies itself has a window of its own.
+pub fn perform_with(
+    owner: isize,
+    operation: Operation,
+    progress: &Progress,
+) -> Result<String, String> {
     let owner = HWND(owner as _);
     if let Operation::Clipboard { paths, cut } = operation {
         return put_on_clipboard(owner, paths, cut);
@@ -123,7 +141,7 @@ pub fn perform(owner: isize, operation: Operation) -> Result<String, String> {
         }
         Operation::Paste { destination } => {
             let items = read_clipboard(owner)?;
-            transfer(owner, &destination, items)
+            transfer(owner, &destination, items, progress)
         }
         Operation::Transfer {
             paths,
@@ -137,6 +155,7 @@ pub fn perform(owner: isize, operation: Operation) -> Result<String, String> {
                 cut,
                 sequence: 0,
             },
+            progress,
         ),
         Operation::Recycle { paths } => recycle(owner, paths),
         Operation::Properties { path } => {
@@ -267,7 +286,12 @@ fn is_fixed_local(path: &Path) -> bool {
     unsafe { GetDriveTypeW(root.as_ptr()) == DRIVE_FIXED }
 }
 
-fn transfer(owner: HWND, destination: &Path, clipboard: FileClipboard) -> Result<String, String> {
+fn transfer(
+    owner: HWND,
+    destination: &Path,
+    clipboard: FileClipboard,
+    progress: &Progress,
+) -> Result<String, String> {
     require_directory(destination)?;
     let paths = unique_items(clipboard.paths)?;
     let actual_destination = fs::canonicalize(destination)
@@ -298,6 +322,16 @@ fn transfer(owner: HWND, destination: &Path, clipboard: FileClipboard) -> Result
     if items.is_empty() {
         return Ok("The items are already in this folder.".to_owned());
     }
+    let mut done = 0;
+    if !clipboard.cut {
+        progress.begin(&paths, destination, false);
+        let copied = copy_plain(&paths, destination, progress);
+        progress.finish();
+        done = copied?;
+        if done == items.len() {
+            return Ok(item_status(items.len(), "Copied", "here"));
+        }
+    }
 
     let flags = if !clipboard.cut && all_from_destination {
         BASE_FLAGS | FOF_RENAMEONCOLLISION | FOFX_PRESERVEFILEEXTENSIONS
@@ -305,7 +339,7 @@ fn transfer(owner: HWND, destination: &Path, clipboard: FileClipboard) -> Result
         BASE_FLAGS
     };
     shell_operation(owner, flags, false, |operation| {
-        for item in &items {
+        for item in &items[done..] {
             unsafe {
                 if clipboard.cut {
                     operation.MoveItem(item, &folder, PCWSTR::null(), None)?;
@@ -323,6 +357,228 @@ fn transfer(owner: HWND, destination: &Path, clipboard: FileClipboard) -> Result
         Ok(item_status(items.len(), "Moved", "here"))
     } else {
         Ok(item_status(items.len(), "Copied", "here"))
+    }
+}
+
+/// Copies plain files and folders with CopyWiz and returns how many of `paths`
+/// are done. Windows does the rest: it asks about names that are taken and files
+/// that are in use, can get administrator rights and knows every kind of link.
+fn copy_plain(paths: &[PathBuf], destination: &Path, progress: &Progress) -> Result<usize, String> {
+    let mut names = HashSet::new();
+    let mut targets = Vec::with_capacity(paths.len());
+    for path in paths {
+        let name = path.file_name().unwrap_or_default();
+        let target = destination.join(name);
+        let free = names.insert(name.to_string_lossy().to_lowercase());
+        if !free || fs::symlink_metadata(&target).is_ok() {
+            return Ok(0);
+        }
+        targets.push(target);
+    }
+    let mut found = Found::default();
+    for path in paths {
+        let plain = found.look(path, progress);
+        if progress.stopping() {
+            return Err(STOPPED.to_owned());
+        }
+        if !plain {
+            return Ok(0);
+        }
+    }
+    progress.expect(found.files, found.bytes);
+    for (done, (path, target)) in paths.iter().zip(&targets).enumerate() {
+        if !copy_item(path, target, &found, progress)? {
+            return Ok(done);
+        }
+    }
+    Ok(paths.len())
+}
+
+/// Copies into a partial folder of its own first. Until the copy is complete
+/// nobody else works in it, so a stopped or failed one can be deleted. `false`
+/// leaves the item to Windows.
+fn copy_item(
+    path: &Path,
+    target: &Path,
+    found: &Found,
+    progress: &Progress,
+) -> Result<bool, String> {
+    let Ok(staging) = partial_folder(target) else {
+        return Ok(false);
+    };
+    let item = staging.join("item");
+    let copied = copying::copy(path, &item, false, progress).is_ok();
+    if copied {
+        for (folder, attributes) in &found.folders {
+            if let Ok(inner) = folder.strip_prefix(path) {
+                set_attributes(&item.join(inner), *attributes);
+            }
+        }
+    }
+    let placed = copied && place(&item, target).is_ok();
+    let removed = remove_partial(&staging);
+    if placed {
+        return Ok(true);
+    }
+    if let Err(error) = removed {
+        let left = format!("A partial copy is left in {}", staging.display());
+        return Err(io_text(&left, &error));
+    }
+    if progress.stopping() {
+        return Err(STOPPED.to_owned());
+    }
+    Ok(false)
+}
+
+/// Makes a hidden folder beside `target`.
+fn partial_folder(target: &Path) -> io::Result<PathBuf> {
+    loop {
+        let folder = target.with_file_name(format!(
+            "{PARTIAL}{}-{}",
+            std::process::id(),
+            SEQUENCE.fetch_add(1, Ordering::Relaxed)
+        ));
+        match fs::create_dir(&folder) {
+            // Left behind by a crash of a process that had the same number.
+            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
+            Err(error) => return Err(error),
+            Ok(()) => {
+                set_attributes(&folder, FILE_ATTRIBUTE_HIDDEN);
+                return Ok(folder);
+            }
+        }
+    }
+}
+
+/// Renames only if nothing has the new name, unlike `fs::rename`.
+fn place(from: &Path, to: &Path) -> io::Result<()> {
+    let (from, to) = (long_path(from), long_path(to));
+    patiently(|| {
+        if unsafe { MoveFileExW(from.as_ptr(), to.as_ptr(), 0) } != 0 {
+            Ok(())
+        } else {
+            Err(io::Error::last_os_error())
+        }
+    })
+}
+
+/// Removes a partial copy that this process made.
+fn remove_partial(staging: &Path) -> io::Result<()> {
+    // Some drives do not delete read-only items.
+    fn open_up(folder: &Path) {
+        for entry in fs::read_dir(folder).into_iter().flatten().flatten() {
+            let path = entry.path();
+            set_attributes(&path, FILE_ATTRIBUTE_NORMAL);
+            if entry.file_type().is_ok_and(|kind| kind.is_dir()) {
+                open_up(&path);
+            }
+        }
+    }
+    patiently(|| {
+        fs::remove_dir_all(staging).or_else(|_| {
+            open_up(staging);
+            fs::remove_dir_all(staging)
+        })
+    })
+}
+
+/// Tries again for about three seconds, because a virus scanner or the search
+/// index can hold on to a new file for a moment.
+fn patiently(work: impl Fn() -> io::Result<()>) -> io::Result<()> {
+    const ACCESS_DENIED: i32 = 5;
+    const SHARING_VIOLATION: i32 = 32;
+    const DIR_NOT_EMPTY: i32 = 145;
+    let mut wait = Duration::from_millis(25);
+    loop {
+        match work() {
+            Err(error)
+                if wait < Duration::from_secs(3)
+                    && matches!(
+                        error.raw_os_error(),
+                        Some(ACCESS_DENIED | SHARING_VIOLATION | DIR_NOT_EMPTY)
+                    ) =>
+            {
+                thread::sleep(wait);
+                wait *= 2;
+            }
+            result => return result,
+        }
+    }
+}
+
+/// Best effort: the item itself is there, so this is not worth an error.
+fn set_attributes(path: &Path, attributes: u32) {
+    unsafe { SetFileAttributesW(long_path(path).as_ptr(), attributes) };
+}
+
+/// An absolute path for the Windows functions, which otherwise stop at 260
+/// characters.
+fn long_path(path: &Path) -> Vec<u16> {
+    let path: PathBuf = path.components().collect();
+    let (start, skip) = match path.components().next() {
+        Some(Component::Prefix(prefix)) => match prefix.kind() {
+            Prefix::Disk(_) => (r"\\?\", 0),
+            Prefix::UNC(..) => (r"\\?\UNC\", 2),
+            _ => ("", 0),
+        },
+        _ => ("", 0),
+    };
+    let (slash, backslash) = (u16::from(b'/'), u16::from(b'\\'));
+    let rest = path.as_os_str().encode_wide().skip(skip);
+    start
+        .encode_utf16()
+        .chain(rest.map(|unit| if unit == slash { backslash } else { unit }))
+        .chain([0])
+        .collect()
+}
+
+/// What there is to copy.
+#[derive(Default)]
+struct Found {
+    files: u64,
+    bytes: u64,
+    /// Hidden and system folders, and folders with an icon of their own.
+    folders: Vec<(PathBuf, u32)>,
+}
+
+impl Found {
+    /// Counts everything in `path`. `false` when there are links in it or when
+    /// not all of it can be read. A stop ends it early.
+    fn look(&mut self, path: &Path, progress: &Progress) -> bool {
+        let Ok(metadata) = fs::symlink_metadata(path) else {
+            return false;
+        };
+        let mut open = vec![(path.to_owned(), metadata)];
+        while let Some((path, metadata)) = open.pop() {
+            if progress.stopping() {
+                return false;
+            }
+            let attributes = metadata.file_attributes();
+            if attributes & FILE_ATTRIBUTE_REPARSE_POINT != 0 {
+                return false;
+            }
+            if !metadata.is_dir() {
+                self.files += 1;
+                self.bytes += metadata.len();
+                continue;
+            }
+            let Ok(entries) = fs::read_dir(&path) else {
+                return false;
+            };
+            for entry in entries {
+                let Ok(entry) = entry else { return false };
+                // This does not follow links.
+                let Ok(metadata) = entry.metadata() else {
+                    return false;
+                };
+                open.push((entry.path(), metadata));
+            }
+            let special = FILE_ATTRIBUTE_HIDDEN | FILE_ATTRIBUTE_SYSTEM | FILE_ATTRIBUTE_READONLY;
+            if attributes & special != 0 {
+                self.folders.push((path, attributes & special));
+            }
+        }
+        true
     }
 }
 
@@ -888,6 +1144,174 @@ mod tests {
         ] {
             assert!(validate_name(valid).is_ok(), "{valid:?}");
         }
+    }
+
+    #[test]
+    fn plain_copies_keep_streams_and_hidden_folders_and_replace_nothing() {
+        let base = std::env::temp_dir().join(format!("filewiz-plain-{}", std::process::id()));
+        let (from, to) = (base.join("from"), base.join("to"));
+        let hidden = from.join("hidden");
+        fs::create_dir_all(&hidden).unwrap();
+        fs::create_dir(&to).unwrap();
+        fs::write(hidden.join("inner.txt"), "inner").unwrap();
+        let single = base.join("single.txt");
+        fs::write(&single, "single").unwrap();
+        fs::write(base.join("single.txt:mark"), "from the internet").unwrap();
+        fs::write(from.join("locked.txt"), "locked").unwrap();
+        set_attributes(&from.join("locked.txt"), FILE_ATTRIBUTE_READONLY);
+        set_attributes(&hidden, FILE_ATTRIBUTE_HIDDEN);
+        set_attributes(&from, FILE_ATTRIBUTE_READONLY);
+
+        let paths = [from.clone(), single.clone()];
+        assert_eq!(copy_plain(&paths, &to, &Progress::default()), Ok(2));
+        assert_eq!(
+            fs::read(to.join("from/hidden/inner.txt")).unwrap(),
+            b"inner"
+        );
+        assert_eq!(
+            fs::read(to.join("single.txt:mark")).unwrap(),
+            b"from the internet"
+        );
+        let attributes = |path: &Path| fs::metadata(path).unwrap().file_attributes();
+        assert_ne!(
+            attributes(&to.join("from/hidden")) & FILE_ATTRIBUTE_HIDDEN,
+            0
+        );
+        for locked in ["from", "from/locked.txt"] {
+            assert_ne!(attributes(&to.join(locked)) & FILE_ATTRIBUTE_READONLY, 0);
+        }
+        assert_eq!(attributes(&to.join("from")) & FILE_ATTRIBUTE_HIDDEN, 0);
+        assert_eq!(names(&to), ["from", "single.txt"]);
+
+        // Names that are taken are a question for the person.
+        fs::write(to.join("single.txt"), "changed").unwrap();
+        remove_partial(&to.join("from")).unwrap();
+        assert_eq!(copy_plain(&paths, &to, &Progress::default()), Ok(0));
+        assert_eq!(fs::read(to.join("single.txt")).unwrap(), b"changed");
+        assert!(!to.join("from").exists());
+
+        let stopped = Progress::default();
+        stopped.stop();
+        let mut found = Found::default();
+        assert!(!found.look(&from, &stopped) && found.files == 0);
+        assert_eq!(copy_plain(&[from], &to, &stopped), Err(STOPPED.to_owned()));
+        assert_eq!(names(&to), ["single.txt"]);
+        remove_partial(&base).unwrap();
+    }
+
+    fn names(folder: &Path) -> Vec<OsString> {
+        let entries = fs::read_dir(folder).unwrap();
+        let mut names: Vec<_> = entries.map(|entry| entry.unwrap().file_name()).collect();
+        names.sort();
+        names
+    }
+
+    /// Lets a copy begin, puts something where it will go, and stops it or
+    /// lets it finish.
+    fn meanwhile(
+        paths: &[PathBuf],
+        to: &Path,
+        change: impl FnOnce(),
+        stop: bool,
+    ) -> Result<usize, String> {
+        let progress = Progress::default();
+        progress.pause();
+        thread::scope(|scope| {
+            let copy = scope.spawn(|| copy_plain(paths, to, &progress));
+            for _ in 0..500 {
+                if copy.is_finished() || !names(to).is_empty() {
+                    break;
+                }
+                thread::sleep(Duration::from_millis(10));
+            }
+            change();
+            if stop {
+                progress.stop();
+            } else {
+                progress.resume();
+            }
+            copy.join().unwrap()
+        })
+    }
+
+    #[test]
+    fn what_appears_during_a_copy_is_neither_deleted_nor_replaced() {
+        let base = std::env::temp_dir().join(format!("filewiz-meanwhile-{}", std::process::id()));
+        let (from, single) = (base.join("from"), base.join("single.txt"));
+        fs::create_dir_all(&from).unwrap();
+        fs::write(from.join("a.txt"), "copy").unwrap();
+        fs::write(&single, "copy").unwrap();
+        for stop in [true, false] {
+            let to = base.join(format!("folder-{stop}"));
+            fs::create_dir(&to).unwrap();
+            let mine = to.join("from").join("mine.txt");
+            let result = meanwhile(
+                std::slice::from_ref(&from),
+                &to,
+                || {
+                    fs::create_dir_all(to.join("from")).unwrap();
+                    fs::write(&mine, "mine").unwrap();
+                },
+                stop,
+            );
+            // Without a stop the name is a question for the person.
+            let expected = if stop { Err(STOPPED.to_owned()) } else { Ok(0) };
+            assert_eq!(result, expected);
+            assert_eq!(fs::read(&mine).unwrap(), b"mine");
+            assert_eq!(names(&to), ["from"]);
+            assert_eq!(names(&to.join("from")), ["mine.txt"]);
+
+            let to = base.join(format!("file-{stop}"));
+            fs::create_dir(&to).unwrap();
+            let mine = to.join("single.txt");
+            let result = meanwhile(
+                std::slice::from_ref(&single),
+                &to,
+                || fs::write(&mine, "mine").unwrap(),
+                stop,
+            );
+            assert_eq!(result, expected);
+            assert_eq!(fs::read(&mine).unwrap(), b"mine");
+            assert_eq!(names(&to), ["single.txt"]);
+        }
+        fs::remove_dir_all(base).unwrap();
+    }
+
+    #[test]
+    fn placing_waits_for_a_file_in_use_and_takes_long_paths() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let base = std::env::temp_dir().join(format!("filewiz-place-{}", std::process::id()));
+        let deep = base.join("d".repeat(150)).join("e".repeat(150));
+        fs::create_dir_all(&deep).unwrap();
+        let (from, to) = (base.join("item"), deep.join("placed.txt"));
+        fs::write(&from, "new").unwrap();
+        let held = fs::OpenOptions::new()
+            .read(true)
+            .share_mode(0)
+            .open(&from)
+            .unwrap();
+        let scanner = thread::spawn(move || {
+            thread::sleep(Duration::from_millis(200));
+            drop(held);
+        });
+        place(&from, &to).unwrap();
+        scanner.join().unwrap();
+        assert_eq!(fs::read(&to).unwrap(), b"new");
+
+        fs::write(&from, "other").unwrap();
+        let taken = place(&from, &to).unwrap_err();
+        assert_eq!(taken.kind(), io::ErrorKind::AlreadyExists);
+        assert_eq!(fs::read(&to).unwrap(), b"new");
+        assert_eq!(fs::read(&from).unwrap(), b"other");
+        fs::remove_dir_all(base).unwrap();
+    }
+
+    #[test]
+    fn long_paths_keep_their_place() {
+        let long = |path| String::from_utf16(&long_path(Path::new(path))).unwrap();
+        assert_eq!(long(r"C:\a/b\"), "\\\\?\\C:\\a\\b\0");
+        assert_eq!(long(r"\\server\share\a"), "\\\\?\\UNC\\server\\share\\a\0");
+        assert_eq!(long(r"\\?\C:\a"), "\\\\?\\C:\\a\0");
     }
 
     #[test]

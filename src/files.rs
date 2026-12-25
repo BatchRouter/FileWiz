@@ -1,9 +1,14 @@
+#[cfg_attr(target_os = "linux", path = "linux/clipboard_keys.rs")]
 mod clipboard_keys;
 mod model;
 mod preferences;
 mod preview;
 mod probe;
+#[cfg(target_os = "linux")]
+#[path = "linux/properties.rs"]
+pub mod properties;
 mod ui;
+#[cfg_attr(target_os = "linux", path = "linux/watch.rs")]
 mod watch;
 
 use std::path::{Path, PathBuf};
@@ -16,8 +21,33 @@ use model::{Event, Request, Sort, Tab};
 use probe::Probe;
 
 const MAX_TABS: usize = 24;
+/// What this system calls the place deleted files go.
+const TRASH: &str = if cfg!(windows) {
+    "Recycle Bin"
+} else {
+    "Trash"
+};
 const ADDRESS_ID: &str = "filewiz-address";
 const FILTER_ID: &str = "filewiz-filter";
+
+/// What the keys for the file clipboard ask for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ClipboardKey {
+    Copy,
+    Cut,
+    Paste,
+}
+
+/// Reads the clipboard keys of this frame for another program that shows files.
+/// egui itself only reports a paste when there is text on the clipboard.
+pub fn clipboard_key(ctx: &egui::Context) -> Option<ClipboardKey> {
+    match clipboard_keys::take(ctx)? {
+        Action::Copy => Some(ClipboardKey::Copy),
+        Action::Cut => Some(ClipboardKey::Cut),
+        Action::Paste => Some(ClipboardKey::Paste),
+        _ => None,
+    }
+}
 
 pub fn run(path: PathBuf) -> Result<(), String> {
     let verify = std::env::args_os()
@@ -37,8 +67,8 @@ pub fn run(path: PathBuf) -> Result<(), String> {
         (None, None)
     };
     let options = eframe::NativeOptions {
-        viewport: egui::ViewportBuilder::default()
-            .with_decorations(true)
+        viewport: wiz_ui::frameless(egui::ViewportBuilder::default())
+            .with_app_id("filewiz")
             .with_resizable(true)
             .with_inner_size([1080.0, 670.0])
             .with_min_inner_size([750.0, 440.0])
@@ -112,7 +142,8 @@ impl Action {
             Self::Copy => "Copy",
             Self::Paste => "Paste",
             Self::Rename => "Rename",
-            Self::Recycle => "Recycle",
+            Self::Recycle if cfg!(windows) => "Recycle",
+            Self::Recycle => TRASH,
             Self::Properties => "Properties",
         }
     }
@@ -168,8 +199,8 @@ struct Browser {
     next_tab: u64,
     places: Vec<Entry>,
     drives: Vec<Entry>,
-    reading: bool,
     operating: bool,
+    copying: crate::Card,
     opening: bool,
     prompt: Option<Prompt>,
     prompt_focus: bool,
@@ -180,6 +211,8 @@ struct Browser {
     events: Receiver<Event>,
     captured: Option<bool>,
     probe: Option<Probe>,
+    #[cfg(target_os = "linux")]
+    properties: Option<properties::Properties>,
 }
 
 impl Browser {
@@ -205,8 +238,8 @@ impl Browser {
             next_tab: 1,
             places: Vec::new(),
             drives: Vec::new(),
-            reading: false,
             operating: false,
+            copying: crate::Card::default(),
             opening: false,
             prompt: None,
             prompt_focus: false,
@@ -217,6 +250,8 @@ impl Browser {
             events,
             captured: None,
             probe: None,
+            #[cfg(target_os = "linux")]
+            properties: None,
         })
     }
 
@@ -225,6 +260,14 @@ impl Browser {
     }
     fn tab_mut(&mut self) -> &mut Tab {
         &mut self.tabs[self.active]
+    }
+
+    fn dialog_open(&self) -> bool {
+        #[cfg(target_os = "linux")]
+        if self.properties.is_some() {
+            return true;
+        }
+        self.prompt.is_some()
     }
 
     fn available(&self) -> bool {
@@ -272,7 +315,6 @@ impl Browser {
                     revision,
                     result,
                 } => {
-                    self.reading = false;
                     if let Some(tab) = self
                         .tabs
                         .iter_mut()
@@ -304,28 +346,18 @@ impl Browser {
     }
 
     fn dispatch(&mut self) {
-        if self.reading {
-            return;
-        }
-        let queued = if self.tab().queued {
-            Some(self.active)
-        } else {
-            self.tabs.iter().position(|tab| tab.queued)
-        };
-        let Some(index) = queued else { return };
-        let tab = &mut self.tabs[index];
-        tab.queued = false;
-        self.reading = self
-            .requests
-            .send(Request::List {
+        // Each listing runs on its own, so a folder that hangs holds up no other.
+        for tab in self.tabs.iter_mut().filter(|tab| tab.queued) {
+            tab.queued = false;
+            let request = Request::List {
                 tab: tab.id,
                 revision: tab.revision,
                 path: tab.path.clone(),
                 show_hidden: tab.show_hidden,
-            })
-            .is_ok();
-        if !self.reading {
-            tab.apply_listing(Err("The FileWiz worker stopped.".into()));
+            };
+            if self.requests.send(request).is_err() {
+                tab.apply_listing(Err("The FileWiz worker stopped.".into()));
+            }
         }
     }
 
@@ -366,7 +398,12 @@ impl Browser {
 
     fn operate(&mut self, operation: Operation, refresh: bool) {
         if !self.operating {
-            self.send(Request::Operate { operation, refresh });
+            let progress = self.copying.follow();
+            self.send(Request::Operate {
+                operation,
+                refresh,
+                progress,
+            });
         }
     }
 
@@ -422,9 +459,9 @@ impl Browser {
             Action::Recycle => {
                 if let Some(first) = entries.first() {
                     let label = if entries.len() == 1 {
-                        format!("Move “{}” to the Recycle Bin?", first.label)
+                        format!("Move “{}” to the {TRASH}?", first.label)
                     } else {
-                        format!("Move {} items to the Recycle Bin?", entries.len())
+                        format!("Move {} items to the {TRASH}?", entries.len())
                     };
                     self.prompt = Some(Prompt::Recycle {
                         paths: paths(),
@@ -433,6 +470,7 @@ impl Browser {
                 }
             }
             Action::Properties => {
+                #[cfg(windows)]
                 if let Some(entry) = entries.first() {
                     self.operate(
                         Operation::Properties {
@@ -440,6 +478,11 @@ impl Browser {
                         },
                         false,
                     );
+                }
+                // There is no system dialog on Linux, so FileWiz has its own.
+                #[cfg(target_os = "linux")]
+                if let Some(entry) = entries.first() {
+                    self.properties = Some(properties::Properties::open(entry.path.clone()));
                 }
             }
         }
@@ -462,6 +505,11 @@ impl Browser {
                 command.arg("--files");
             }
             command.arg(&self.tab().path).spawn()
+        });
+        // Collect the exit status, so a closed window leaves no zombie behind.
+        #[cfg(target_os = "linux")]
+        let result = result.map(|mut child| {
+            std::thread::spawn(move || child.wait());
         });
         if let Err(error) = result {
             self.status = Some((
@@ -497,8 +545,19 @@ impl Browser {
         }
     }
 
+    /// Closing would cut a running copy or move off and leave it half done.
+    fn keep_open_while_busy(&mut self, ctx: &egui::Context) {
+        if self.operating && ctx.input(|input| input.viewport().close_requested()) {
+            ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+            self.status = Some((
+                "A file operation is still running. Close FileWiz when it has finished.".into(),
+                true,
+            ));
+        }
+    }
+
     fn receive_drop(&mut self, ctx: &egui::Context) {
-        if self.probe.is_some() || self.prompt.is_some() || !self.available() {
+        if self.probe.is_some() || self.dialog_open() || !self.available() {
             return;
         }
         let paths = ctx.input(|input| {
@@ -579,7 +638,7 @@ impl Browser {
         let clipboard_shortcut = clipboard_keys::take(ctx);
         let address = egui::Id::new(ADDRESS_ID);
         let filter = egui::Id::new(FILTER_ID);
-        if self.prompt.is_none()
+        if !self.dialog_open()
             && !self.settings_open
             && ctx.input_mut(|input| input.consume_key(Modifiers::CTRL, Key::Comma))
         {
@@ -587,8 +646,7 @@ impl Browser {
             ctx.request_repaint();
             return;
         }
-        if self.prompt.is_some() || self.settings_open || editing_before || Self::text_focused(ctx)
-        {
+        if self.dialog_open() || self.settings_open || editing_before || Self::text_focused(ctx) {
             return;
         }
         let press = |mods, key| {
@@ -604,7 +662,8 @@ impl Browser {
             ctx.memory_mut(|memory| memory.request_focus(filter));
         } else if press(Modifiers::CTRL, Key::T) {
             self.new_tab(self.tab().path.clone());
-        } else if press(Modifiers::CTRL, Key::N) {
+        // egui lets Ctrl+N match Ctrl+Shift+N, which is New folder.
+        } else if !ctx.input(|input| input.modifiers.shift) && press(Modifiers::CTRL, Key::N) {
             self.new_window();
         } else if press(Modifiers::CTRL, Key::W) {
             self.close_tab(self.active);
@@ -676,7 +735,8 @@ impl eframe::App for Browser {
         if !self.settings_open {
             self.receive_drop(ui.ctx());
         }
-        let editing = Self::text_focused(ui.ctx()) || self.prompt.is_some() || self.settings_open;
+        let editing = Self::text_focused(ui.ctx()) || self.dialog_open() || self.settings_open;
+        self.keep_open_while_busy(ui.ctx());
         self.render(ui);
         self.keyboard(ui.ctx(), editing);
         if let Some(mut probe) = self.probe.take() {
@@ -696,6 +756,23 @@ impl eframe::App for Browser {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn closing_is_refused_while_an_operation_runs() {
+        let ctx = egui::Context::default();
+        let mut browser = Browser::new(std::env::temp_dir(), 0, &ctx, true).unwrap();
+        for operating in [true, false] {
+            browser.operating = operating;
+            let mut input = egui::RawInput::default();
+            let root = input.viewports.entry(egui::ViewportId::ROOT).or_default();
+            root.events.push(egui::ViewportEvent::Close);
+            let output = ctx.run_ui(input, |ui| browser.keep_open_while_busy(ui.ctx()));
+            let refused = output.viewport_output[&egui::ViewportId::ROOT]
+                .commands
+                .contains(&egui::ViewportCommand::CancelClose);
+            assert_eq!(refused, operating);
+        }
+    }
 
     #[test]
     fn a_late_open_result_leaves_a_running_operation_alone() {

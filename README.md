@@ -1,28 +1,28 @@
 <p align="center"><img src=".github/wiz-mark.svg" width="96" height="96" alt=""></p>
 <h1 align="center">FileWiz</h1>
-<p align="center">Open folders in tabs, preview files, and stay on the keyboard in this Windows file manager.</p>
+<p align="center">Open folders in tabs, preview files, and stay on the keyboard in this file manager for Windows and Linux.</p>
 
 ## Install
 
 **[Download the universal installer for FileWiz (.ewz)](https://github.com/BatchRouter/StartWiz/releases/latest/download/StartWiz-Setup.ewz)**
 
-Windows 11 x64 only.
+The download is for Windows 11 x64. For Linux, see [Linux](#linux).
 
 Open the file with [ExeWiz](https://batchrouter.github.io/ExeWiz/). In StartWiz, select FileWiz and choose **Install**. The download requires an internet connection. [Installer SHA-256 checksums](https://github.com/BatchRouter/StartWiz/releases/latest/download/SHA256SUMS)
 
 
 ---
 
-**Windows 11 x64 · v0.1.4 preview**
+**Windows 11 x64 · v0.1.3 preview**
 
 Run in PowerShell from the folder where you want the preview files.
 
 ```powershell
 & {
     $ErrorActionPreference = 'Stop'
-    $folder = (New-Item -ItemType Directory ('FileWiz-v0.1.4-' + [guid]::NewGuid().ToString('N').Substring(0, 8))).FullName
+    $folder = (New-Item -ItemType Directory ('FileWiz-v0.1.3-' + [guid]::NewGuid().ToString('N').Substring(0, 8))).FullName
     $zip = Join-Path $folder 'FileWiz-windows-x64.zip'
-    Invoke-WebRequest 'https://github.com/BatchRouter/FileWiz/releases/download/v0.1.4/FileWiz-windows-x64.zip' -UseBasicParsing -OutFile $zip
+    Invoke-WebRequest 'https://github.com/BatchRouter/FileWiz/releases/download/v0.1.3/FileWiz-windows-x64.zip' -UseBasicParsing -OutFile $zip
     $expected = 'daabdf2a3b86cc2f9bf72ae900a0b8cf927aee90c7ffc27399b0708c7f4f69a4'
     if ((Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash -ne $expected) { throw 'ZIP checksum mismatch' }
     Expand-Archive -LiteralPath $zip -DestinationPath $folder
@@ -30,7 +30,7 @@ Run in PowerShell from the folder where you want the preview files.
 }
 ```
 
-This is the portable preview. Open FileWiz.exe again from the extracted folder. Double-clicking it starts in your home folder. Favorites and view preferences live in %LOCALAPPDATA%\FileWiz. [Download ZIP](https://github.com/BatchRouter/FileWiz/releases/download/v0.1.4/FileWiz-windows-x64.zip) · [SHA-256 manifest](https://github.com/BatchRouter/FileWiz/releases/download/v0.1.4/SHA256SUMS)
+This is the portable preview. Open FileWiz.exe again from the extracted folder. Double-clicking it starts in your home folder. Favorites and view preferences live in %LOCALAPPDATA%\FileWiz. [Download ZIP](https://github.com/BatchRouter/FileWiz/releases/download/v0.1.3/FileWiz-windows-x64.zip) · [SHA-256 manifest](https://github.com/BatchRouter/FileWiz/releases/download/v0.1.3/SHA256SUMS)
 
 [Website](https://batchrouter.github.io/FileWiz/) · [Downloads](https://github.com/BatchRouter/FileWiz/releases) · [Docs](https://batchrouter.github.io/FileWiz/#quick-start) · [Contribute](CONTRIBUTING.md)
 
@@ -55,9 +55,10 @@ Open another tab with **Ctrl+T**. Press **Alt+P** to preview a selected file.
 ## Features
 
 - Open several folders in tabs with independent Back and Forward history.
-- Jump to Windows places, drives, and pinned folders. Name filters apply to the current folder.
+- Jump to system places, drives, and pinned folders. Name filters apply to the current folder.
 - Sort by name, type, modified date, or size. Use the View menu to show hidden items, use compact rows, or open the preview pane.
-- Preview supported text and image formats. Use copy, cut, paste, rename, and properties through Windows file operations. Moving files to the Recycle Bin and copying dropped items require confirmation.
+- Copy with [CopyWiz](https://github.com/BatchRouter/CopyWiz). A copy that takes a moment shows how far it is, a graph of its speed, the time that is left and the current file, with buttons to pause and stop it. On Windows, the system still does moves, and copies where it has to ask something.
+- Preview supported text and image formats. Use cut, paste, rename, and properties through Windows file operations. Moving files to the Recycle Bin and copying dropped items require confirmation.
 
 | Shortcut | Action |
 | --- | --- |
@@ -70,13 +71,30 @@ Open another tab with **Ctrl+T**. Press **Alt+P** to preview a selected file.
 | F2 / Ctrl+Shift+N | Rename a selected item or create a folder |
 | Delete | Confirm moving the selection to the Recycle Bin |
 
+## Linux
+
+FileWiz builds from the same code on Linux. There is no release download yet, so build it from source.
+
+```sh
+cargo build --release --locked
+./target/release/filewiz ~/Downloads
+```
+
+- **Delete** moves items to the Trash. FileWiz uses `gio trash` when it is installed; without it, only the Trash in your home folder is used. It never deletes permanently.
+- A paste or move never replaces a file. A taken name gets a new one.
+- Copy, cut and paste work with Nemo, Nautilus and Thunar on X11 and XWayland. In a native Wayland window the file clipboard works only inside that window.
+- Files open with their default app through `gio open` or `xdg-open`. A script or program is not run because it is executable.
+- Favorites and view preferences live in `~/.config/FileWiz`.
+
+`packaging/linux` holds a desktop entry and icon for packagers.
+
 ## Research and benchmarks
 
 The [file operations check](src/ops_probe.rs) exercises names with accented characters, Japanese text and emoji in a temporary directory. It checks that file contents survive the operations. For timing comparisons, use the same source files and destination drive and verify the resulting bytes.
 
 ## Build from source
 
-Use Rust 1.92 or newer with a Windows toolchain and resource compiler.
+Use Rust 1.92 or newer. On Windows you also need a Windows toolchain and resource compiler.
 
 ```powershell
 cargo build --release --locked
@@ -86,7 +104,7 @@ Run `target\release\filewiz.exe` after building.
 
 ## The Wiz family
 
-[Explore the other Wiz tools](https://batchrouter.github.io/) or [read the guides](https://batchrouter.github.io/DocWiz/).
+FileWiz browses and manages files. [CopyWiz](https://github.com/BatchRouter/CopyWiz) does the copying, [ShellWiz](https://github.com/BatchRouter/ShellWiz) is the taskbar and the desktop, and [ZipWiz](https://github.com/BatchRouter/ZipWiz) handles archives. Explore the suite on [StartWiz](https://batchrouter.github.io/StartWiz/), read its [DocWiz documentation](https://batchrouter.github.io/DocWiz/), or set up a development workspace with [CoreWiz](https://github.com/BatchRouter/CoreWiz).
 
 ## License
 

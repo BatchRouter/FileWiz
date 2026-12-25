@@ -2,27 +2,46 @@
 
 fn main() {
     let mut args = std::env::args_os();
+    let home = if cfg!(windows) { "USERPROFILE" } else { "HOME" };
     let path = args
         .nth(1)
-        .or_else(|| std::env::var_os("USERPROFILE"))
+        .or_else(|| std::env::var_os(home))
         .unwrap_or_else(|| ".".into());
     let verification = args.any(|arg| arg == "--verify-files");
+    let path = std::path::PathBuf::from(path);
+    // "Show in folder" callers may pass the file itself.
+    #[cfg(target_os = "linux")]
+    let path = match path.parent() {
+        Some(parent) if path.is_file() && !parent.as_os_str().is_empty() => parent.to_owned(),
+        Some(_) if path.is_file() => ".".into(),
+        _ => path,
+    };
 
     filewiz::native::init_dpi();
-    if let Err(error) = filewiz::files::run(path.into()) {
+    if let Err(error) = filewiz::files::run(path) {
         filewiz::log(&error);
         if !verification {
-            let text: Vec<u16> = error.encode_utf16().chain([0]).collect();
-            unsafe {
-                windows_sys::Win32::UI::WindowsAndMessaging::MessageBoxW(
-                    std::ptr::null_mut(),
-                    text.as_ptr(),
-                    windows_sys::core::w!("FileWiz"),
-                    windows_sys::Win32::UI::WindowsAndMessaging::MB_OK
-                        | windows_sys::Win32::UI::WindowsAndMessaging::MB_ICONERROR,
-                );
-            }
+            report(&error);
         }
         std::process::exit(1);
     }
+}
+
+#[cfg(windows)]
+fn report(error: &str) {
+    let text: Vec<u16> = error.encode_utf16().chain([0]).collect();
+    unsafe {
+        windows_sys::Win32::UI::WindowsAndMessaging::MessageBoxW(
+            std::ptr::null_mut(),
+            text.as_ptr(),
+            windows_sys::core::w!("FileWiz"),
+            windows_sys::Win32::UI::WindowsAndMessaging::MB_OK
+                | windows_sys::Win32::UI::WindowsAndMessaging::MB_ICONERROR,
+        );
+    }
+}
+
+#[cfg(not(windows))]
+fn report(error: &str) {
+    eprintln!("FileWiz: {error}");
 }
