@@ -17,6 +17,8 @@ use x11rb::rust_connection::RustConnection;
 use x11rb::wrapper::ConnectionExt as _;
 
 const REPLY_WAIT: Duration = Duration::from_secs(3);
+/// For everything together, however often the other app answers.
+const READ_WAIT: Duration = Duration::from_secs(15);
 const MAX_BYTES: usize = 32 * 1024 * 1024;
 
 x11rb::atom_manager! {
@@ -44,6 +46,7 @@ pub(super) struct Files {
 static IN_APP: Mutex<Option<Files>> = Mutex::new(None);
 
 const NO_FILES: &str = "The clipboard does not contain files or folders.";
+const TOO_LARGE: &str = "The clipboard data is too large.";
 
 /// `x11` is false for a Wayland window.
 pub(super) fn write(x11: bool, files: Files) -> Result<(), String> {
@@ -211,7 +214,8 @@ fn answer(
 fn fetch() -> Result<Files, String> {
     let error = |error: Failure| format!("Couldn’t read the clipboard. {error}");
     let (connection, window, atoms) = session().map_err(error)?;
-    let get = |target| convert(&connection, window, &atoms, target).map_err(error);
+    let end = Instant::now() + READ_WAIT;
+    let get = |target| convert(&connection, window, &atoms, target, end).map_err(error);
     if let Some(data) = get(atoms.GNOME_FILES)? {
         return parse_gnome(&data);
     }
@@ -227,11 +231,11 @@ fn fetch() -> Result<Files, String> {
 
 fn next_event(connection: &RustConnection, deadline: Instant) -> Result<Event, Failure> {
     loop {
-        if let Some(event) = connection.poll_for_event()? {
-            return Ok(event);
-        }
         if Instant::now() >= deadline {
             return Err("The app holding the clipboard did not answer.".into());
+        }
+        if let Some(event) = connection.poll_for_event()? {
+            return Ok(event);
         }
         thread::sleep(Duration::from_millis(5));
     }
@@ -242,6 +246,7 @@ fn convert(
     window: Window,
     atoms: &Atoms,
     target: Atom,
+    end: Instant,
 ) -> Result<Option<Vec<u8>>, Failure> {
     let property = atoms.FILEWIZ_CLIPBOARD;
     connection.delete_property(window, property)?;
@@ -253,7 +258,7 @@ fn convert(
         x11rb::CURRENT_TIME,
     )?;
     connection.flush()?;
-    let deadline = Instant::now() + REPLY_WAIT;
+    let deadline = end.min(Instant::now() + REPLY_WAIT);
     loop {
         if let Event::SelectionNotify(notify) = next_event(connection, deadline)?
             && notify.target == target
@@ -265,21 +270,24 @@ fn convert(
         }
     }
     let take = || -> Result<_, Failure> {
-        Ok(connection
-            .get_property(true, window, property, AtomEnum::ANY, 0, u32::MAX / 4)?
-            .reply()?)
+        // The length counts units of four bytes.
+        let most = MAX_BYTES as u32 / 4;
+        let reply = connection
+            .get_property(true, window, property, AtomEnum::ANY, 0, most)?
+            .reply()?;
+        if reply.bytes_after > 0 {
+            return Err(TOO_LARGE.into());
+        }
+        Ok(reply)
     };
     let first = take()?;
     if first.type_ != atoms.INCR {
-        if first.value.len() > MAX_BYTES {
-            return Err("The clipboard data is too large.".into());
-        }
         return Ok(Some(first.value));
     }
     // A large list arrives in pieces, ended by an empty one.
     let mut data = Vec::new();
     loop {
-        let deadline = Instant::now() + REPLY_WAIT;
+        let deadline = end.min(Instant::now() + REPLY_WAIT);
         loop {
             if let Event::PropertyNotify(notify) = next_event(connection, deadline)?
                 && notify.atom == property
@@ -297,7 +305,7 @@ fn convert(
         }
         data.extend(piece.value);
         if data.len() > MAX_BYTES {
-            return Err("The clipboard data is too large.".into());
+            return Err(TOO_LARGE.into());
         }
     }
 }
@@ -430,5 +438,89 @@ mod tests {
         assert!(!parse_gnome(b"copy\nfile:///a\n\0").unwrap().cut);
         assert!(parse_gnome(b"move\nfile:///a").is_err());
         assert!(parse_gnome(b"copy").is_err());
+    }
+
+    /// Takes the clipboard and answers one request the way `reply` does.
+    fn hold(
+        reply: impl FnOnce(&RustConnection, &Atoms, &SelectionRequestEvent) -> Result<(), Failure>
+        + Send
+        + 'static,
+    ) {
+        let (connection, window, atoms) = session().unwrap();
+        connection
+            .set_selection_owner(window, atoms.CLIPBOARD, x11rb::CURRENT_TIME)
+            .unwrap();
+        connection.sync().unwrap();
+        thread::spawn(move || {
+            loop {
+                if let Event::SelectionRequest(request) = connection.wait_for_event().unwrap() {
+                    // Fails once the reader has given up.
+                    let _ = reply(&connection, &atoms, &request);
+                    break;
+                }
+            }
+        });
+    }
+
+    fn notify(connection: &RustConnection, request: &SelectionRequestEvent) -> Result<(), Failure> {
+        let event = SelectionNotifyEvent {
+            response_type: SELECTION_NOTIFY_EVENT,
+            sequence: 0,
+            time: request.time,
+            requestor: request.requestor,
+            selection: request.selection,
+            target: request.target,
+            property: request.property,
+        };
+        connection.send_event(false, request.requestor, EventMask::NO_EVENT, event)?;
+        Ok(connection.sync()?)
+    }
+
+    #[test]
+    #[ignore = "takes over the clipboard: xvfb-run cargo test -- --ignored"]
+    fn an_app_cannot_fill_the_memory_or_hold_a_paste_forever() {
+        hold(|connection, _, request| {
+            let block = vec![b'x'; 8 << 20];
+            for _ in 0..40 {
+                connection.change_property8(
+                    PropMode::APPEND,
+                    request.requestor,
+                    request.property,
+                    request.target,
+                    &block,
+                )?;
+            }
+            notify(connection, request)
+        });
+        assert!(read(true).unwrap_err().contains(TOO_LARGE));
+        let status = std::fs::read_to_string("/proc/self/status").unwrap();
+        let peak = status.lines().find_map(|line| line.strip_prefix("VmHWM:"));
+        let peak = peak.unwrap().trim().trim_end_matches(" kB");
+        assert!(peak.parse::<u64>().unwrap() < 200 << 10, "{peak} kB");
+
+        // Announces a long list and then sends a byte every second.
+        hold(|connection, atoms, request| {
+            let (window, property) = (request.requestor, request.property);
+            let size = &[1000];
+            connection.change_property32(PropMode::REPLACE, window, property, atoms.INCR, size)?;
+            notify(connection, request)?;
+            loop {
+                thread::sleep(Duration::from_secs(1));
+                connection.change_property8(
+                    PropMode::REPLACE,
+                    window,
+                    property,
+                    request.target,
+                    b"x",
+                )?;
+                connection.sync()?;
+            }
+        });
+        let begun = Instant::now();
+        let (sender, result) = std::sync::mpsc::channel();
+        thread::spawn(move || sender.send(read(true)));
+        let result = result.recv_timeout(READ_WAIT * 2).unwrap();
+        assert!(result.unwrap_err().contains("did not answer"));
+        assert!(begun.elapsed() >= READ_WAIT);
     }
 }
