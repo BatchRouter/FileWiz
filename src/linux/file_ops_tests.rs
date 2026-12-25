@@ -244,6 +244,21 @@ fn a_copy_keeps_links_modes_and_times_and_gets_a_new_name() {
 }
 
 #[test]
+fn a_private_folder_is_private_before_it_gets_its_name() {
+    let fixture = Fixture::new();
+    fixture.file("private/secret.txt", "secret");
+    let folder = fixture.0.join("private");
+    for (original, staged) in [(0o700, 0o700), (0o550, 0o750)] {
+        set_mode(&folder, original);
+        let mut found = Vec::new();
+        scan(&folder, &mut found).unwrap();
+        let copy = fixture.0.join(format!("copy-{original:o}"));
+        copy_tree(&folder, &copy, &found, false, &Progress::default()).unwrap();
+        assert_eq!(mode(&copy), staged);
+    }
+}
+
+#[test]
 fn a_folder_cannot_go_into_itself() {
     let fixture = Fixture::new();
     let folder = fixture.dir("folder");

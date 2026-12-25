@@ -612,8 +612,12 @@ fn finish_item(original: &Original, to: &Path, top: bool, durable: bool) -> Resu
             if let (Ok(source), Ok(copy)) = (File::open(from), File::open(to)) {
                 copy_attributes(&source, &copy);
             }
-            // The top folder is finished by the caller, after it is renamed.
-            if !top {
+            if top {
+                // The caller finishes it after the rename. Until then nobody may
+                // see more of it than of the original.
+                let mode = metadata.mode() & 0o777 | 0o700;
+                let _ = fs::set_permissions(to, Permissions::from_mode(mode));
+            } else {
                 finish_folder(to, &metadata, durable)?;
             }
         }
