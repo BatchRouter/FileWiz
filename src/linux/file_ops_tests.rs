@@ -146,7 +146,7 @@ fn names_allow_everything_but_slash_and_nul() {
 #[test]
 fn free_names_follow_windows_and_stay_within_the_limit() {
     let name = |name: &str, number, same, dir| {
-        numbered(OsStr::new(name), number, same, dir)
+        numbered(OsStr::new(name), number, same, dir, MAX_NAME_BYTES)
             .into_string()
             .unwrap()
     };
@@ -157,7 +157,7 @@ fn free_names_follow_windows_and_stay_within_the_limit() {
     assert_eq!(name("v1.0", 1, true, true), "v1.0 - Copy");
     let long = name(&format!("{}.txt", "é".repeat(125)), 1, true, false);
     assert!(long.len() <= 255 && long.ends_with("é - Copy.txt"));
-    let odd = numbered(OsStr::from_bytes(b"\xff.txt"), 1, false, false);
+    let odd = numbered(OsStr::from_bytes(b"\xff.txt"), 1, false, false, 255);
     assert_eq!(odd.as_bytes(), b"\xff (2).txt");
 }
 
@@ -496,6 +496,25 @@ fn trashing_without_gio_follows_the_spec() {
     let closed = Fixture::new();
     let file = closed.file("gio", "");
     check_trashed(&closed, || Command::new(&file));
+}
+
+#[test]
+fn the_longest_names_fit_in_the_trash() {
+    let fixture = Fixture::new();
+    let data = fixture.dir("data");
+    let name = format!("{}.txt", "n".repeat(251));
+    for text in ["one", "two"] {
+        let file = fixture.file(&name, text);
+        let gio = Command::new("filewiz-no-such-program");
+        recycle_into(std::slice::from_ref(&file), &data, gio).unwrap();
+        assert!(!file.exists());
+    }
+    let trash = data.join("Trash");
+    let (first, second) = ("n".repeat(241), "n".repeat(237) + " (2)");
+    assert_eq!(read(&trash.join(format!("files/{first}.txt"))), "one");
+    assert_eq!(read(&trash.join(format!("files/{second}.txt"))), "two");
+    let info = read(&trash.join(format!("info/{second}.txt.trashinfo")));
+    assert!(info.contains(&name));
 }
 
 #[test]

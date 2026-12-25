@@ -22,6 +22,7 @@ use clipboard::Files;
 
 const MAX_ITEMS: usize = 16_384;
 const MAX_NAME_BYTES: usize = 255;
+const TRASH_RECORD: &str = ".trashinfo";
 const PARTIAL: &str = ".filewiz-partial-";
 const TRASH_WAIT: Duration = Duration::from_secs(60);
 static SEQUENCE: AtomicU64 = AtomicU64::new(0);
@@ -346,7 +347,13 @@ impl Target<'_> {
     /// Moves `from` here under the first free name.
     fn place(&self, from: &Path) -> io::Result<OsString> {
         for number in 0..10_000 {
-            let name = numbered(self.name, number, self.same_folder, self.is_dir);
+            let name = numbered(
+                self.name,
+                number,
+                self.same_folder,
+                self.is_dir,
+                MAX_NAME_BYTES,
+            );
             match rename_noreplace(from, &self.folder.join(&name)) {
                 Ok(()) => return Ok(name),
                 Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
@@ -358,11 +365,13 @@ impl Target<'_> {
 }
 
 /// The names Windows gives: "name - Copy" beside the original, else "name (2)".
-fn numbered(name: &OsStr, number: u32, same_folder: bool, is_dir: bool) -> OsString {
-    if number == 0 {
+/// Cuts off what is longer than `most` bytes.
+fn numbered(name: &OsStr, number: u32, same_folder: bool, is_dir: bool, most: usize) -> OsString {
+    if number == 0 && name.len() <= most {
         return name.to_owned();
     }
     let suffix = match (same_folder, number) {
+        (_, 0) => String::new(),
         (true, 1) => " - Copy".to_owned(),
         (true, _) => format!(" - Copy ({number})"),
         (false, _) => format!(" ({})", number + 1),
@@ -374,12 +383,12 @@ fn numbered(name: &OsStr, number: u32, same_folder: bool, is_dir: bool) -> OsStr
         .filter(|&dot| !is_dir && dot > 0)
         .unwrap_or(bytes.len());
     let (mut stem, extension) = bytes.split_at(dot);
-    let extension = if extension.len() + suffix.len() < MAX_NAME_BYTES {
+    let extension = if extension.len() + suffix.len() < most {
         extension
     } else {
         &[]
     };
-    let room = MAX_NAME_BYTES - suffix.len() - extension.len();
+    let room = most - suffix.len() - extension.len();
     if stem.len() > room {
         let mut end = room;
         // Do not cut a UTF-8 character in half.
@@ -919,10 +928,12 @@ fn home_trash(path: &Path, trash: &Path) -> Result<(), String> {
         time.tm_sec
     );
     let name = path.file_name().unwrap_or_default();
+    // The record keeps the full name, so a long one can be cut to make room.
+    let most = MAX_NAME_BYTES - TRASH_RECORD.len();
     for number in 0..10_000 {
-        let candidate = numbered(name, number, false, item.is_dir());
+        let candidate = numbered(name, number, false, item.is_dir(), most);
         let mut record = candidate.clone();
-        record.push(".trashinfo");
+        record.push(TRASH_RECORD);
         let record = info.join(record);
         // Creating the record first claims the name.
         let mut file = match OpenOptions::new()
