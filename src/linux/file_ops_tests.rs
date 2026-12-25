@@ -146,7 +146,7 @@ fn names_allow_everything_but_slash_and_nul() {
 #[test]
 fn free_names_follow_windows_and_stay_within_the_limit() {
     let name = |name: &str, number, same, dir| {
-        numbered(OsStr::new(name), number, same, dir)
+        numbered(OsStr::new(name), number, same, dir, MAX_NAME_BYTES)
             .into_string()
             .unwrap()
     };
@@ -157,7 +157,7 @@ fn free_names_follow_windows_and_stay_within_the_limit() {
     assert_eq!(name("v1.0", 1, true, true), "v1.0 - Copy");
     let long = name(&format!("{}.txt", "é".repeat(125)), 1, true, false);
     assert!(long.len() <= 255 && long.ends_with("é - Copy.txt"));
-    let odd = numbered(OsStr::from_bytes(b"\xff.txt"), 1, false, false);
+    let odd = numbered(OsStr::from_bytes(b"\xff.txt"), 1, false, false, 255);
     assert_eq!(odd.as_bytes(), b"\xff (2).txt");
 }
 
@@ -244,6 +244,30 @@ fn a_copy_keeps_links_modes_and_times_and_gets_a_new_name() {
 }
 
 #[test]
+fn a_private_folder_is_private_before_it_gets_its_name() {
+    let fixture = Fixture::new();
+    fixture.file("private/secret.txt", "secret");
+    let folder = fixture.0.join("private");
+    for (original, staged) in [(0o700, 0o700), (0o550, 0o750)] {
+        set_mode(&folder, original);
+        let mut found = Vec::new();
+        scan(&folder, &mut found, &Progress::default()).unwrap();
+        let copy = fixture.0.join(format!("copy-{original:o}"));
+        copy_tree(&folder, &copy, &found, false, &Progress::default()).unwrap();
+        assert_eq!(mode(&copy), staged);
+    }
+}
+
+#[test]
+fn a_drive_may_refuse_permissions_and_times() {
+    let result = |code| if_supported(Err(io::Error::from_raw_os_error(code)));
+    for refused in [libc::EPERM, libc::EOPNOTSUPP, libc::ENOSYS] {
+        assert!(result(refused).is_ok());
+    }
+    assert!(result(libc::EIO).is_err());
+}
+
+#[test]
 fn a_folder_cannot_go_into_itself() {
     let fixture = Fixture::new();
     let folder = fixture.dir("folder");
@@ -257,6 +281,49 @@ fn a_folder_cannot_go_into_itself() {
     }
     assert_eq!(names(&folder), ["inner"]);
     assert!(names(&inner).is_empty());
+}
+
+#[test]
+fn a_slash_after_a_link_does_not_mean_the_folder_behind_it() {
+    let fixture = Fixture::new();
+    let kept = fixture.file("real/kept.txt", "kept");
+    let to = fixture.dir("to");
+    let other = fixture.other_device();
+    for destination in [Some(&to), other.as_ref().map(|other| &other.0)] {
+        let Some(destination) = destination else {
+            continue;
+        };
+        let link = fixture.0.join("link");
+        symlink("real", &link).unwrap();
+        let mut slash = link.clone().into_os_string();
+        slash.push("/");
+        transfer(destination, vec![slash.into()], true).unwrap();
+        assert!(fs::symlink_metadata(&link).is_err());
+        assert_eq!(
+            fs::read_link(destination.join("link")).unwrap(),
+            Path::new("real")
+        );
+        assert_eq!(read(&kept), "kept");
+    }
+}
+
+#[test]
+fn a_stop_ends_the_look_ahead_and_every_move() {
+    let fixture = Fixture::new();
+    let root = tree(&fixture);
+    let link = root.join("file-link");
+    let to = fixture.dir("to");
+    let stopped = Progress::default();
+    stopped.stop();
+    let mut found = Vec::new();
+    assert_eq!(scan(&root, &mut found, &stopped), Err(STOPPED.to_owned()));
+    assert!(found.is_empty());
+    for (path, cut) in [(&root, true), (&link, true), (&link, false)] {
+        let result = super::transfer(&to, vec![path.clone()], cut, &stopped);
+        assert_eq!(result, Err(STOPPED.to_owned()));
+    }
+    assert!(names(&to).is_empty());
+    check_tree(&root, &fixture);
 }
 
 #[test]
@@ -339,7 +406,7 @@ fn originals_that_changed_after_copying_are_kept() {
     let changed = fixture.file("folder/changed.txt", "before");
     fixture.file("folder/same.txt", "same");
     let mut originals = Vec::new();
-    scan(&folder, &mut originals).unwrap();
+    scan(&folder, &mut originals, &Progress::default()).unwrap();
     let copy = fixture.0.join("copy");
     copy_tree(&folder, &copy, &originals, false, &Progress::default()).unwrap();
     fs::write(&changed, "written while moving").unwrap();
@@ -355,7 +422,7 @@ fn a_copy_that_lost_a_name_is_refused() {
     fixture.file("folder/a.txt", "one");
     fixture.file("folder/A.txt", "two");
     let mut originals = Vec::new();
-    scan(&folder, &mut originals).unwrap();
+    scan(&folder, &mut originals, &Progress::default()).unwrap();
     // What a drive that ignores letter case leaves behind.
     let copy = fixture.dir("copy");
     fixture.file("copy/a.txt", "two");
@@ -425,6 +492,29 @@ fn trashing_with_gio_lands_in_the_private_trash() {
 fn trashing_without_gio_follows_the_spec() {
     let fixture = Fixture::new();
     check_trashed(&fixture, || Command::new("filewiz-no-such-program"));
+    // What a closed folder in PATH makes of a missing program.
+    let closed = Fixture::new();
+    let file = closed.file("gio", "");
+    check_trashed(&closed, || Command::new(&file));
+}
+
+#[test]
+fn the_longest_names_fit_in_the_trash() {
+    let fixture = Fixture::new();
+    let data = fixture.dir("data");
+    let name = format!("{}.txt", "n".repeat(251));
+    for text in ["one", "two"] {
+        let file = fixture.file(&name, text);
+        let gio = Command::new("filewiz-no-such-program");
+        recycle_into(std::slice::from_ref(&file), &data, gio).unwrap();
+        assert!(!file.exists());
+    }
+    let trash = data.join("Trash");
+    let (first, second) = ("n".repeat(241), "n".repeat(237) + " (2)");
+    assert_eq!(read(&trash.join(format!("files/{first}.txt"))), "one");
+    assert_eq!(read(&trash.join(format!("files/{second}.txt"))), "two");
+    let info = read(&trash.join(format!("info/{second}.txt.trashinfo")));
+    assert!(info.contains(&name));
 }
 
 #[test]

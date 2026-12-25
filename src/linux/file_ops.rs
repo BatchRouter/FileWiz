@@ -17,10 +17,12 @@ use std::time::{Duration, Instant};
 mod clipboard;
 
 use crate::Progress;
+use crate::copying::STOPPED;
 use clipboard::Files;
 
 const MAX_ITEMS: usize = 16_384;
 const MAX_NAME_BYTES: usize = 255;
+const TRASH_RECORD: &str = ".trashinfo";
 const PARTIAL: &str = ".filewiz-partial-";
 const TRASH_WAIT: Duration = Duration::from_secs(60);
 static SEQUENCE: AtomicU64 = AtomicU64::new(0);
@@ -223,7 +225,7 @@ fn transfer_items(
         }
         let mut found = Vec::new();
         if !cut || metadata.dev() != device {
-            scan(path, &mut found)?;
+            scan(path, &mut found, progress)?;
         }
         items.push((path, metadata, same_folder, found));
     }
@@ -250,7 +252,9 @@ fn transfer_items(
             is_dir: metadata.is_dir(),
             same_folder: *same_folder,
         };
-        let result = if cut {
+        let result = if progress.stopping() {
+            Err(STOPPED.to_owned())
+        } else if cut {
             move_item(path, &target, found, progress)
         } else {
             copy_item(path, &target, found, false, progress)
@@ -297,13 +301,17 @@ fn inside(folder: &Path, source: &Metadata) -> bool {
 
 /// Lists everything below `path`, children before their folder. Refuses what
 /// cannot be copied before anything is changed.
-fn scan(path: &Path, found: &mut Vec<Original>) -> Result<(), String> {
+fn scan(path: &Path, found: &mut Vec<Original>, progress: &Progress) -> Result<(), String> {
+    if progress.stopping() {
+        return Err(STOPPED.to_owned());
+    }
     let read = |error: io::Error| io_text(&format!("Couldn’t read {}", short(path)), &error);
     let metadata = fs::symlink_metadata(path).map_err(read)?;
     let kind = metadata.file_type();
     let kind = if kind.is_dir() {
         for entry in fs::read_dir(path).map_err(read)? {
-            scan(&path.join(entry.map_err(read)?.file_name()), found)?;
+            let name = entry.map_err(read)?.file_name();
+            scan(&path.join(name), found, progress)?;
         }
         Kind::Folder
     } else if kind.is_symlink() {
@@ -339,7 +347,13 @@ impl Target<'_> {
     /// Moves `from` here under the first free name.
     fn place(&self, from: &Path) -> io::Result<OsString> {
         for number in 0..10_000 {
-            let name = numbered(self.name, number, self.same_folder, self.is_dir);
+            let name = numbered(
+                self.name,
+                number,
+                self.same_folder,
+                self.is_dir,
+                MAX_NAME_BYTES,
+            );
             match rename_noreplace(from, &self.folder.join(&name)) {
                 Ok(()) => return Ok(name),
                 Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
@@ -351,11 +365,13 @@ impl Target<'_> {
 }
 
 /// The names Windows gives: "name - Copy" beside the original, else "name (2)".
-fn numbered(name: &OsStr, number: u32, same_folder: bool, is_dir: bool) -> OsString {
-    if number == 0 {
+/// Cuts off what is longer than `most` bytes.
+fn numbered(name: &OsStr, number: u32, same_folder: bool, is_dir: bool, most: usize) -> OsString {
+    if number == 0 && name.len() <= most {
         return name.to_owned();
     }
     let suffix = match (same_folder, number) {
+        (_, 0) => String::new(),
         (true, 1) => " - Copy".to_owned(),
         (true, _) => format!(" - Copy ({number})"),
         (false, _) => format!(" ({})", number + 1),
@@ -367,12 +383,12 @@ fn numbered(name: &OsStr, number: u32, same_folder: bool, is_dir: bool) -> OsStr
         .filter(|&dot| !is_dir && dot > 0)
         .unwrap_or(bytes.len());
     let (mut stem, extension) = bytes.split_at(dot);
-    let extension = if extension.len() + suffix.len() < MAX_NAME_BYTES {
+    let extension = if extension.len() + suffix.len() < most {
         extension
     } else {
         &[]
     };
-    let room = MAX_NAME_BYTES - suffix.len() - extension.len();
+    let room = most - suffix.len() - extension.len();
     if stem.len() > room {
         let mut end = room;
         // Do not cut a UTF-8 character in half.
@@ -410,7 +426,7 @@ fn move_item(
     // Two folders of one drive can still be different file systems.
     let mut missed = Vec::new();
     let found = if found.is_empty() {
-        scan(path, &mut missed)?;
+        scan(path, &mut missed, progress)?;
         &missed
     } else {
         found
@@ -612,8 +628,12 @@ fn finish_item(original: &Original, to: &Path, top: bool, durable: bool) -> Resu
             if let (Ok(source), Ok(copy)) = (File::open(from), File::open(to)) {
                 copy_attributes(&source, &copy);
             }
-            // The top folder is finished by the caller, after it is renamed.
-            if !top {
+            if top {
+                // The caller finishes it after the rename. Until then nobody may
+                // see more of it than of the original.
+                let mode = metadata.mode() & 0o777 | 0o700;
+                let _ = fs::set_permissions(to, Permissions::from_mode(mode));
+            } else {
                 finish_folder(to, &metadata, durable)?;
             }
         }
@@ -640,13 +660,7 @@ fn set_mode_and_times(copy: &File, source: &Metadata) -> io::Result<()> {
     if source.uid() != unsafe { libc::geteuid() } {
         mode &= 0o1777;
     }
-    // Some file systems, such as FAT, keep no permissions.
-    match copy.set_permissions(Permissions::from_mode(mode)) {
-        Err(error) if !matches!(error.raw_os_error(), Some(libc::EPERM | libc::EOPNOTSUPP)) => {
-            return Err(error);
-        }
-        _ => {}
-    }
+    if_supported(copy.set_permissions(Permissions::from_mode(mode)))?;
     let mut times = FileTimes::new();
     if let Ok(time) = source.modified() {
         times = times.set_modified(time);
@@ -654,7 +668,23 @@ fn set_mode_and_times(copy: &File, source: &Metadata) -> io::Result<()> {
     if let Ok(time) = source.accessed() {
         times = times.set_accessed(time);
     }
-    copy.set_times(times)
+    if_supported(copy.set_times(times))
+}
+
+/// Some file systems, such as FAT or a phone, keep no permissions or times. The
+/// copy is complete without them.
+fn if_supported(result: io::Result<()>) -> io::Result<()> {
+    match result {
+        Err(error)
+            if matches!(
+                error.raw_os_error(),
+                Some(libc::EPERM | libc::EOPNOTSUPP | libc::ENOSYS)
+            ) =>
+        {
+            Ok(())
+        }
+        result => result,
+    }
 }
 
 fn set_link_time(link: &Path, source: &Metadata) {
@@ -817,7 +847,7 @@ fn recycle_into(paths: &[PathBuf], data: &Path, mut gio: Command) -> Result<Stri
             }
         }
         let result = match run(command) {
-            Err(error) if error.kind() == io::ErrorKind::NotFound => home_trash(path, &trash),
+            Err(error) if crate::native::not_installed(&error) => home_trash(path, &trash),
             Err(error) => Err(error.to_string()),
             Ok(result) => result,
         };
@@ -898,10 +928,12 @@ fn home_trash(path: &Path, trash: &Path) -> Result<(), String> {
         time.tm_sec
     );
     let name = path.file_name().unwrap_or_default();
+    // The record keeps the full name, so a long one can be cut to make room.
+    let most = MAX_NAME_BYTES - TRASH_RECORD.len();
     for number in 0..10_000 {
-        let candidate = numbered(name, number, false, item.is_dir());
+        let candidate = numbered(name, number, false, item.is_dir(), most);
         let mut record = candidate.clone();
-        record.push(".trashinfo");
+        record.push(TRASH_RECORD);
         let record = info.join(record);
         // Creating the record first claims the name.
         let mut file = match OpenOptions::new()
@@ -975,6 +1007,8 @@ fn unique_items(paths: Vec<PathBuf>) -> Result<Vec<PathBuf>, String> {
     let mut result = Vec::with_capacity(paths.len());
     for path in paths {
         validate_path(&path)?;
+        // With a slash at its end, the name of a link means the folder behind it.
+        let path: PathBuf = path.components().collect();
         if seen.insert(path.clone()) {
             result.push(path);
         }
