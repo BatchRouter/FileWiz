@@ -1,0 +1,25 @@
+# What BuildWiz needs to know about FileWiz. All settings:
+# https://github.com/BatchRouter/BuildWiz#settings
+name = "FileWiz"
+id = "com.batchrouter.FileWiz"
+publisher = "BatchRouter <hello@batchrouter.com>"
+publisher-url = "https://batchrouter.com"
+git-libraries = ["BatchRouter/CoreWiz", "BatchRouter/CopyWiz"]
+systems = ["windows-x64", "windows-arm64"]
+# StartWiz and the website know the ZIP by this name.
+archives = "FileWiz-{system}"
+# Take this out for the first release that is not a preview.
+preview = true
+summary = "Browse folders in tabs and preview files"
+description = """
+FileWiz is a file manager with tabs, a preview pane and keyboard
+shortcuts. It copies files with CopyWiz."""
+
+[windows]
+# Never change it: an update finds the installed copy by this id.
+id = "80907E6F-9E13-4AB1-B3A9-E5843811A7DF"
+
+[test]
+# The code also has to work on Linux, where there are no files for it yet.
+also = ["linux"]
+files = ["python3 -B packaging/check_window.py {system}"]

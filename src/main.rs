@@ -2,6 +2,10 @@
 
 fn main() {
     let mut args = std::env::args_os();
+    if args.len() == 2 && std::env::args_os().any(|arg| arg == "--version") {
+        println!("filewiz {}", env!("CARGO_PKG_VERSION"));
+        return;
+    }
     let home = if cfg!(windows) { "USERPROFILE" } else { "HOME" };
     let path = args
         .nth(1)
