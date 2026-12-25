@@ -4,33 +4,31 @@
 
 ## Install
 
-**[Download the universal installer for FileWiz (.ewz)](https://github.com/BatchRouter/StartWiz/releases/latest/download/StartWiz-Setup.ewz)**
+**[Download the universal installer for FileWiz (.ewz)](https://github.com/BatchRouter/FileWiz/releases/download/v0.2.0/FileWiz-Setup.ewz)**
 
-The download is for Windows 11 x64. For Linux, see [Linux](#linux).
+Windows 11 on x64 and ARM64. This is a preview.
 
-Open the file with [ExeWiz](https://batchrouter.github.io/ExeWiz/). In StartWiz, select FileWiz and choose **Install**. The download requires an internet connection. [Installer SHA-256 checksums](https://github.com/BatchRouter/StartWiz/releases/latest/download/SHA256SUMS)
+Open the file with [ExeWiz](https://batchrouter.github.io/ExeWiz/) and choose **Install**.
 
-
----
-
-**Windows 11 x64 · v0.1.6 preview**
-
-Run in PowerShell from the folder where you want the preview files.
+Or run this in PowerShell. It checks the setup against the list of checksums and installs FileWiz for your account.
 
 ```powershell
-& {
-    $ErrorActionPreference = 'Stop'
-    $folder = (New-Item -ItemType Directory ('FileWiz-v0.1.6-' + [guid]::NewGuid().ToString('N').Substring(0, 8))).FullName
-    $zip = Join-Path $folder 'FileWiz-windows-x64.zip'
-    Invoke-WebRequest 'https://github.com/BatchRouter/FileWiz/releases/download/v0.1.6/FileWiz-windows-x64.zip' -UseBasicParsing -OutFile $zip
-    $expected = '70faba622742aa2373d1c56312a046a6e00f89d0cafe2094f24f1fcb34aa12c3'
-    if ((Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash -ne $expected) { throw 'ZIP checksum mismatch' }
-    Expand-Archive -LiteralPath $zip -DestinationPath $folder
-    & (Join-Path $folder 'FileWiz.exe')
-}
+irm https://github.com/BatchRouter/FileWiz/releases/download/v0.2.0/install.ps1 | iex
 ```
 
-This is the portable preview. Open FileWiz.exe again from the extracted folder. Double-clicking it starts in your home folder. Favorites and view preferences live in %LOCALAPPDATA%\FileWiz. [Download ZIP](https://github.com/BatchRouter/FileWiz/releases/download/v0.1.6/FileWiz-windows-x64.zip) · [SHA-256 manifest](https://github.com/BatchRouter/FileWiz/releases/download/v0.1.6/SHA256SUMS)
+### Downloads
+
+| System | Installer | Without installing |
+| --- | --- | --- |
+| Every system, with [ExeWiz](https://github.com/BatchRouter/ExeWiz) | [FileWiz-Setup.ewz](https://github.com/BatchRouter/FileWiz/releases/download/v0.2.0/FileWiz-Setup.ewz) |  |
+| Windows x64 | [Setup](https://github.com/BatchRouter/FileWiz/releases/download/v0.2.0/filewiz-windows-x64-setup.exe) | [ZIP](https://github.com/BatchRouter/FileWiz/releases/download/v0.2.0/FileWiz-windows-x64.zip) |
+| Windows ARM64 | [Setup](https://github.com/BatchRouter/FileWiz/releases/download/v0.2.0/filewiz-windows-arm64-setup.exe) | [ZIP](https://github.com/BatchRouter/FileWiz/releases/download/v0.2.0/FileWiz-windows-arm64.zip) |
+
+The ZIP runs without installing. Extract all files and open `filewiz.exe`. Compare a file with [SHA256SUMS](https://github.com/BatchRouter/FileWiz/releases/download/v0.2.0/SHA256SUMS) before you open it. The programs are not signed by Microsoft, so SmartScreen can warn about them.
+
+Double-clicking FileWiz starts in your home folder. Favorites and view preferences live in %LOCALAPPDATA%\FileWiz.
+
+The downloads are for Windows. For Linux, see [Linux](#linux).
 
 [Website](https://batchrouter.github.io/FileWiz/) · [Downloads](https://github.com/BatchRouter/FileWiz/releases) · [Docs](https://batchrouter.github.io/FileWiz/#quick-start) · [Contribute](CONTRIBUTING.md)
 
@@ -42,10 +40,10 @@ Previewing an image in a sample folder.
 
 ## Quick start
 
-From the extracted folder, open your Downloads directly.
+Open FileWiz from the Start menu. From PowerShell, you can open a folder directly.
 
 ```powershell
-.\FileWiz.exe "$env:USERPROFILE\Downloads"
+& "$env:LOCALAPPDATA\Programs\FileWiz\filewiz.exe" "$env:USERPROFILE\Downloads"
 ```
 
 Open another tab with **Ctrl+T**. Press **Alt+P** to preview a selected file.
