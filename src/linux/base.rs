@@ -31,6 +31,13 @@ pub(crate) fn home() -> Option<PathBuf> {
     absolute("HOME")
 }
 
+/// Whether a program is not there to be started. When PATH has a folder that is
+/// closed to the user, Linux reports a missing one as "permission denied".
+pub(crate) fn not_installed(error: &std::io::Error) -> bool {
+    use std::io::ErrorKind::{NotFound, PermissionDenied};
+    matches!(error.kind(), NotFound | PermissionDenied)
+}
+
 /// An XDG base folder, or its default below the home folder.
 pub(crate) fn xdg(name: &str, fallback: &str) -> Option<PathBuf> {
     absolute(name).or_else(|| home().map(|home| home.join(fallback)))

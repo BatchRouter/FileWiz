@@ -84,7 +84,7 @@ pub(crate) fn launch(entry: &Entry) -> Result<(), String> {
     let mut gio = Command::new("gio");
     gio.arg("open");
     let mut child = match start(gio, &entry.path) {
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+        Err(error) if crate::native::not_installed(&error) => {
             start(Command::new("xdg-open"), &entry.path)
         }
         result => result,

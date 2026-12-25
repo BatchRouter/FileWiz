@@ -838,7 +838,7 @@ fn recycle_into(paths: &[PathBuf], data: &Path, mut gio: Command) -> Result<Stri
             }
         }
         let result = match run(command) {
-            Err(error) if error.kind() == io::ErrorKind::NotFound => home_trash(path, &trash),
+            Err(error) if crate::native::not_installed(&error) => home_trash(path, &trash),
             Err(error) => Err(error.to_string()),
             Ok(result) => result,
         };

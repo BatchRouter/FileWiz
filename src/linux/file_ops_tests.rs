@@ -492,6 +492,10 @@ fn trashing_with_gio_lands_in_the_private_trash() {
 fn trashing_without_gio_follows_the_spec() {
     let fixture = Fixture::new();
     check_trashed(&fixture, || Command::new("filewiz-no-such-program"));
+    // What a closed folder in PATH makes of a missing program.
+    let closed = Fixture::new();
+    let file = closed.file("gio", "");
+    check_trashed(&closed, || Command::new(&file));
 }
 
 #[test]
