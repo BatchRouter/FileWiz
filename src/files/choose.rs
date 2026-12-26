@@ -398,7 +398,11 @@ impl Browser {
             }
             Some(Verdict::Replace(text, paths)) => choose.question = Some((text, paths)),
             Some(Verdict::Enter(folder)) => self.tab_mut().navigate(folder),
-            Some(Verdict::No(reason)) => choose.message = Some(reason),
+            Some(Verdict::No(reason)) => {
+                choose.message = Some(reason);
+                // Enter left the name field, and the name is typed again.
+                choose.focus_name = choose.request.mode == Mode::Save;
+            }
             None => {}
         }
     }
