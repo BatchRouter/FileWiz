@@ -1,14 +1,27 @@
 #![windows_subsystem = "windows"]
 
 fn main() {
-    let mut args = std::env::args_os();
+    let args = std::env::args_os();
     if args.len() == 2 && std::env::args_os().any(|arg| arg == "--version") {
         println!("filewiz {}", env!("CARGO_PKG_VERSION"));
         return;
     }
-    let home = if cfg!(windows) { "USERPROFILE" } else { "HOME" };
-    let path = args
+    if std::env::args_os()
         .nth(1)
+        .is_some_and(|arg| arg == "--view")
+        && let Some(file) = std::env::args_os().nth(2)
+    {
+        let file = std::path::PathBuf::from(file);
+        #[cfg(target_os = "linux")]
+        let file = filewiz::files::addressed(file);
+        filewiz::native::init_dpi();
+        return end(filewiz::files::view(file), false);
+    }
+    let home = if cfg!(windows) { "USERPROFILE" } else { "HOME" };
+    // ShellWiz has these windows too and tells them apart with this word.
+    let mut args = args.skip(1).filter(|arg| arg != "--files");
+    let path = args
+        .next()
         .or_else(|| std::env::var_os(home))
         .unwrap_or_else(|| ".".into());
     let verification = args.any(|arg| arg == "--verify-files");
@@ -24,9 +37,13 @@ fn main() {
     };
 
     filewiz::native::init_dpi();
-    if let Err(error) = filewiz::files::run(path) {
+    end(filewiz::files::run(path), verification);
+}
+
+fn end(result: Result<(), String>, quiet: bool) {
+    if let Err(error) = result {
         filewiz::log(&error);
-        if !verification {
+        if !quiet {
             report(&error);
         }
         std::process::exit(1);

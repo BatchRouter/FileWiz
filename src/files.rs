@@ -17,6 +17,10 @@ mod quick_view;
 #[cfg(target_os = "linux")]
 mod trash_ui;
 mod ui;
+mod upright;
+mod viewer;
+mod viewer_draw;
+mod viewer_math;
 #[cfg_attr(target_os = "linux", path = "linux/watch.rs")]
 mod watch;
 
@@ -82,6 +86,8 @@ pub fn addressed(path: PathBuf) -> PathBuf {
     };
     found.unwrap_or(path)
 }
+
+pub use viewer::view;
 
 pub fn run(path: PathBuf) -> Result<(), String> {
     #[cfg(target_os = "linux")]
@@ -601,6 +607,30 @@ impl Browser {
         }
     }
 
+    /// Shows a picture or a PDF in a window of the viewer.
+    fn view(&mut self, path: PathBuf) {
+        let args = ["--view".into(), path.into_os_string()];
+        if let Err(error) = viewer::start_again(args) {
+            self.status = Some((format!("Could not open the viewer ({error})."), true));
+        }
+    }
+
+    /// The one selected file that the viewer can show, in a real folder.
+    fn viewable(&self) -> Option<PathBuf> {
+        let tab = self.tab();
+        let path = tab
+            .selection
+            .iter()
+            .next()
+            .filter(|_| tab.selection.len() == 1)?;
+        let listed = tab.listing.as_ref()?.rows.iter();
+        let folder = listed
+            .filter(|row| row.entry.path == *path)
+            .any(|row| row.entry.kind == Kind::Folder);
+        let real = self.inside().is_none() && !is_trash(&tab.path);
+        (real && viewer_math::counts(path, folder)).then(|| path.clone())
+    }
+
     fn preserve_preferences(&mut self) {
         if let Err(error) = self.prefs.save() {
             self.status = Some((error, true));
@@ -784,6 +814,10 @@ impl Browser {
             self.action(Action::Cut);
         } else if press(Modifiers::CTRL, Key::V) {
             self.action(Action::Paste);
+        } else if press(Modifiers::CTRL, Key::Enter) {
+            if let Some(path) = self.viewable() {
+                self.view(path);
+            }
         } else if press(Modifiers::ALT, Key::Enter) {
             self.action(Action::Properties);
         } else if press(Modifiers::NONE, Key::F2) {

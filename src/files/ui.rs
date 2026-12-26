@@ -8,7 +8,7 @@ use wiz_ui::{
 
 use super::model::{Column, Row, Sort, byte_size};
 use super::{ADDRESS_ID, Action, Browser, FILTER_ID, MAX_TABS, Prompt};
-use super::{answers, archive_ui};
+use super::{answers, archive_ui, viewer_math};
 use crate::catalog::{Entry, Kind};
 use crate::file_ops::Operation;
 
@@ -637,6 +637,15 @@ impl Browser {
                             intent = Some(ListIntent::Look(row.entry.path.clone()));
                             ui.close();
                         }
+                        let folder = row.entry.kind == Kind::Folder;
+                        if !inside
+                            && !trash
+                            && viewer_math::counts(&row.entry.path, folder)
+                            && ui.button("View   Ctrl+Enter").clicked()
+                        {
+                            intent = Some(ListIntent::View(row.entry.path.clone()));
+                            ui.close();
+                        }
                         let count = if selected { tab.selection.len() } else { 1 };
                         #[cfg(target_os = "linux")]
                         if trash {
@@ -705,6 +714,7 @@ impl Browser {
                 ListIntent::Select(path, ctrl, shift) => self.select_path(path, ctrl, shift),
                 ListIntent::Open(entry) => self.activate(entry),
                 ListIntent::NewTab(path) => self.new_tab(path),
+                ListIntent::View(path) => self.view(path),
                 ListIntent::Look(path) => {
                     if !self.tab().selection.contains(&path) {
                         self.select_path(path, false, false);
@@ -890,6 +900,7 @@ enum ListIntent {
     Menu(PathBuf, Action),
     Extra(PathBuf, archive_ui::Extra),
     Look(PathBuf),
+    View(PathBuf),
     #[cfg(target_os = "linux")]
     PutBack(PathBuf),
 }
