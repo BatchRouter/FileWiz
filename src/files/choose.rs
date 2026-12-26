@@ -6,13 +6,10 @@ use std::os::unix::ffi::{OsStrExt, OsStringExt};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, Receiver, TryRecvError};
 use std::sync::{Arc, Mutex, PoisonError};
+use std::time::{Duration, Instant};
 
 use eframe::egui::{self, Key, Modifiers};
-use x11rb::connection::Connection;
-use x11rb::protocol::Event;
-use x11rb::protocol::xproto::{
-    AtomEnum, ChangeWindowAttributesAux, ConnectionExt as _, EventMask, PropMode,
-};
+use x11rb::protocol::xproto::{AtomEnum, PropMode};
 use x11rb::wrapper::ConnectionExt as _;
 
 use super::model::{Sort, Tab};
@@ -57,6 +54,8 @@ pub(super) struct Choosing {
     covered: bool,
     answer: Slot,
     done: bool,
+    /// Until when the keyboard is asked for, once the window has been made.
+    wants_keys: Option<Instant>,
 }
 
 impl Choosing {
@@ -107,6 +106,20 @@ impl Choosing {
             covered: false,
             answer,
             done: false,
+            wants_keys: Some(Instant::now() + Duration::from_secs(2)),
+        }
+    }
+
+    /// Window managers leave the keys with the app that asked. The window is
+    /// asked for them until it has them, which works only once it is on screen.
+    fn ask_for_keys(&mut self, ctx: &egui::Context) {
+        let Some(until) = self.wants_keys else { return };
+        let has = ctx.input(|input| input.viewport().focused == Some(true));
+        if has || Instant::now() > until {
+            self.wants_keys = None;
+        } else {
+            ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
+            ctx.request_repaint_after(Duration::from_millis(100));
         }
     }
 
@@ -364,6 +377,7 @@ impl Browser {
         let Some(choose) = &mut self.choosing else {
             return;
         };
+        choose.ask_for_keys(ctx);
         choose.covered = choose.question.is_some() || egui::Popup::is_any_open(ctx);
         if choose.folder.as_ref().is_none_or(|(path, _)| *path != here) {
             let path = here.clone();
@@ -458,50 +472,29 @@ impl Browser {
     }
 }
 
-/// Makes this window belong to the window of the app, on X11, and lets it have
-/// the keys: the person has just asked for it in that app.
+/// Makes this window belong to the window of the app, on X11.
 fn belong_to(window: isize, parent: &str) {
     let parent = parent
         .strip_prefix("x11:")
         .and_then(|id| u32::from_str_radix(id, 16).ok());
-    let Ok(window) = u32::try_from(window) else {
+    let (Some(parent), Ok(window)) = (parent.filter(|&id| id != 0), u32::try_from(window)) else {
         return;
     };
-    if window != 0
-        && let Err(error) = mark(window, parent.filter(|&id| id != 0))
-    {
-        crate::log(&format!("Belonging to the app: {error}"));
+    if window == 0 {
+        return;
     }
-}
-
-/// Window managers give the keys to a new window of another program only when
-/// it says that the person wanted it now. The time of the server is told by a
-/// change to a property.
-fn mark(window: u32, parent: Option<u32>) -> Result<(), Box<dyn std::error::Error>> {
-    let (connection, _) = x11rb::connect(None)?;
-    let changes = ChangeWindowAttributesAux::new().event_mask(EventMask::PROPERTY_CHANGE);
-    connection.change_window_attributes(window, &changes)?;
-    let name = connection.intern_atom(false, b"_NET_WM_USER_TIME")?;
-    let name = name.reply()?.atom;
-    let number = AtomEnum::CARDINAL;
-    connection.change_property32(PropMode::APPEND, window, name, number, &[])?;
-    connection.flush()?;
-    let time = loop {
-        if let Event::PropertyNotify(change) = connection.wait_for_event()? {
-            break change.time;
-        }
-    };
-    // Each waits for the answer: a closed connection drops what was not read.
-    connection
-        .change_property32(PropMode::REPLACE, window, name, number, &[time])?
-        .check()?;
-    if let Some(parent) = parent {
+    let set = || -> Result<(), Box<dyn std::error::Error>> {
+        let (connection, _) = x11rb::connect(None)?;
         let (name, kind) = (AtomEnum::WM_TRANSIENT_FOR, AtomEnum::WINDOW);
+        // Waits for the answer: a closed connection drops what was not read.
         connection
             .change_property32(PropMode::REPLACE, window, name, kind, &[parent])?
             .check()?;
+        Ok(())
+    };
+    if let Err(error) = set() {
+        crate::log(&format!("Belonging to the app: {error}"));
     }
-    Ok(())
 }
 
 fn data_dirs() -> Vec<PathBuf> {
