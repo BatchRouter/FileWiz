@@ -20,7 +20,7 @@ pub(crate) mod trash;
 use crate::Progress;
 use crate::copying::STOPPED;
 use clipboard::Files;
-pub(crate) use clipboard::parse_uri;
+pub(crate) use clipboard::{file_uri, parse_uri};
 
 const MAX_ITEMS: usize = 16_384;
 const MAX_NAME_BYTES: usize = 255;

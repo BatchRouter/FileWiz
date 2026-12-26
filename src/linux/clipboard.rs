@@ -310,7 +310,7 @@ fn convert(
     }
 }
 
-pub(super) fn file_uri(path: &Path) -> String {
+pub(crate) fn file_uri(path: &Path) -> String {
     format!("file://{}", encode_path(path))
 }
 
