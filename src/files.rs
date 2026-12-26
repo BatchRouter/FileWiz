@@ -127,7 +127,7 @@ pub fn run(path: PathBuf) -> Result<(), String> {
         persist_window: false,
         ..Default::default()
     };
-    eframe::run_native(
+    wiz_ui::start::open(
         "FileWiz",
         options,
         Box::new(move |cc| {
@@ -147,7 +147,7 @@ pub fn run(path: PathBuf) -> Result<(), String> {
         if verify {
             "Files verification could not run the native window.".to_owned()
         } else {
-            format!("Could not start FileWiz ({error}).")
+            error
         }
     })?;
     crate::archive::jobs::clean_up();

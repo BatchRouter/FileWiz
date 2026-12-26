@@ -16,7 +16,7 @@ categories = ["filesystem", "gui"]
 
 [dependencies]
 eframe = { version = "0.34.3", default-features = false, features = ["default_fonts", "glow", "accesskit"] }
-wiz-ui = { git = "https://github.com/BatchRouter/CoreWiz.git", rev = "a1c64b36273029006ba76fe4d530f561acd28074" }
+wiz-ui = { git = "https://github.com/BatchRouter/CoreWiz.git", rev = "9498a7c296a7e24be325511460eaaaef43cf908c", features = ["window"] }
 copywiz-core = { git = "https://github.com/BatchRouter/CopyWiz.git", rev = "1fc198ab187bc354423012f5b585d677f6a4eb1c" }
 image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
 png = "0.18"
@@ -75,4 +75,4 @@ opt-level = 3
 
 # Keeps the scale of the screen on Linux. See third-party/README.md in CoreWiz.
 [patch.crates-io]
-winit = { git = "https://github.com/BatchRouter/CoreWiz.git", rev = "a1c64b36273029006ba76fe4d530f561acd28074" }
+winit = { git = "https://github.com/BatchRouter/CoreWiz.git", rev = "9498a7c296a7e24be325511460eaaaef43cf908c" }
