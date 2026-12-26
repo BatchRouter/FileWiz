@@ -15,6 +15,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 mod clipboard;
+pub(crate) mod trash;
 
 use crate::Progress;
 use crate::copying::STOPPED;

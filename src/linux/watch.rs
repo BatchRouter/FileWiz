@@ -9,6 +9,8 @@ use std::time::Duration;
 
 use eframe::egui;
 
+use crate::file_ops::trash;
+
 const WAIT_MS: i32 = 200;
 
 #[derive(Default)]
@@ -103,7 +105,11 @@ struct Notification(OwnedFd);
 
 impl Notification {
     fn open(path: &Path) -> Option<Self> {
-        let path = CString::new(path.as_os_str().as_bytes()).ok()?;
+        // The list of the Trash is made from several folders.
+        let folders = match trash::root() {
+            Some(root) if root == path => trash::watched(),
+            _ => vec![path.to_owned()],
+        };
         let fd = unsafe { libc::inotify_init1(libc::IN_CLOEXEC | libc::IN_NONBLOCK) };
         if fd < 0 {
             return None;
@@ -118,8 +124,14 @@ impl Notification {
             | libc::IN_DELETE_SELF
             | libc::IN_MOVE_SELF
             | libc::IN_ONLYDIR;
-        let watch = unsafe { libc::inotify_add_watch(fd.as_raw_fd(), path.as_ptr(), mask) };
-        (watch >= 0).then_some(Self(fd))
+        let watched = folders
+            .iter()
+            .filter_map(|folder| CString::new(folder.as_os_str().as_bytes()).ok())
+            .filter(|folder| unsafe {
+                libc::inotify_add_watch(fd.as_raw_fd(), folder.as_ptr(), mask) >= 0
+            })
+            .count();
+        (watched > 0).then_some(Self(fd))
     }
 
     fn wait(&self, milliseconds: i32) -> bool {
