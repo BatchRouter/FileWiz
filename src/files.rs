@@ -7,6 +7,11 @@ mod probe;
 #[cfg(target_os = "linux")]
 #[path = "linux/properties.rs"]
 pub mod properties;
+mod quick;
+mod quick_load;
+mod quick_view;
+#[cfg(target_os = "linux")]
+mod trash_ui;
 mod ui;
 #[cfg_attr(target_os = "linux", path = "linux/watch.rs")]
 mod watch;
@@ -27,6 +32,17 @@ const TRASH: &str = if cfg!(windows) {
 } else {
     "Trash"
 };
+/// Whether this folder stands for the Trash. Windows has its own.
+fn is_trash(path: &Path) -> bool {
+    #[cfg(target_os = "linux")]
+    return crate::file_ops::trash::root().is_some_and(|root| root == path);
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = path;
+        false
+    }
+}
+
 const ADDRESS_ID: &str = "filewiz-address";
 const FILTER_ID: &str = "filewiz-filter";
 
@@ -49,7 +65,23 @@ pub fn clipboard_key(ctx: &egui::Context) -> Option<ClipboardKey> {
     }
 }
 
+/// The folder or file that an address means: `trash:///` for the Trash, and
+/// `file:///...` as other programs pass it. Anything else is a path already.
+#[cfg(target_os = "linux")]
+pub fn addressed(path: PathBuf) -> PathBuf {
+    use std::os::unix::ffi::OsStrExt;
+    let text = path.as_os_str().as_bytes();
+    let found = if text.starts_with(b"trash:") {
+        crate::file_ops::trash::root()
+    } else {
+        crate::file_ops::parse_uri(text)
+    };
+    found.unwrap_or(path)
+}
+
 pub fn run(path: PathBuf) -> Result<(), String> {
+    #[cfg(target_os = "linux")]
+    let path = addressed(path);
     let verify = std::env::args_os()
         .skip(2)
         .any(|arg| arg == "--verify-files");
@@ -211,6 +243,11 @@ struct Browser {
     events: Receiver<Event>,
     captured: Option<bool>,
     probe: Option<Probe>,
+    quick: Option<quick::Quick>,
+    /// Where the row of the item in quick look was drawn.
+    row_at: Option<egui::Rect>,
+    #[cfg(target_os = "linux")]
+    forever: Option<trash_ui::Forever>,
     #[cfg(target_os = "linux")]
     properties: Option<properties::Properties>,
 }
@@ -250,6 +287,10 @@ impl Browser {
             events,
             captured: None,
             probe: None,
+            quick: None,
+            row_at: None,
+            #[cfg(target_os = "linux")]
+            forever: None,
             #[cfg(target_os = "linux")]
             properties: None,
         })
@@ -264,7 +305,7 @@ impl Browser {
 
     fn dialog_open(&self) -> bool {
         #[cfg(target_os = "linux")]
-        if self.properties.is_some() {
+        if self.properties.is_some() || self.forever.is_some() {
             return true;
         }
         self.prompt.is_some()
@@ -412,6 +453,16 @@ impl Browser {
         if !action.enabled(tab.selection.len(), self.available()) {
             return;
         }
+        // In the Trash, Delete means for good, and nothing is moved or renamed.
+        #[cfg(target_os = "linux")]
+        if is_trash(&tab.path) {
+            if matches!(action, Action::Recycle) {
+                return self.ask_forever();
+            }
+            if !matches!(action, Action::Open | Action::Copy | Action::Properties) {
+                return;
+            }
+        }
         let entries = tab.listing.as_ref().map_or_else(Vec::new, |listing| {
             listing
                 .rows
@@ -557,7 +608,11 @@ impl Browser {
     }
 
     fn receive_drop(&mut self, ctx: &egui::Context) {
-        if self.probe.is_some() || self.dialog_open() || !self.available() {
+        if self.probe.is_some()
+            || self.dialog_open()
+            || !self.available()
+            || is_trash(&self.tab().path)
+        {
             return;
         }
         let paths = ctx.input(|input| {
@@ -638,6 +693,11 @@ impl Browser {
         let clipboard_shortcut = clipboard_keys::take(ctx);
         let address = egui::Id::new(ADDRESS_ID);
         let filter = egui::Id::new(FILTER_ID);
+        if self.quick_is_open() {
+            // Only its own keys work while it covers the list.
+            self.quick_keys(ctx);
+            return;
+        }
         if !self.dialog_open()
             && !self.settings_open
             && ctx.input_mut(|input| input.consume_key(Modifiers::CTRL, Key::Comma))
@@ -713,6 +773,8 @@ impl Browser {
             if let Some(path) = self.tab().cursor.clone() {
                 self.select_path(path, true, false);
             }
+        } else if press(Modifiers::NONE, Key::Space) {
+            self.quick_open(ctx);
         } else if press(Modifiers::NONE, Key::Escape) {
             self.tab_mut().clear_selection();
         } else {

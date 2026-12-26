@@ -7,6 +7,7 @@ use std::path::{Path, PathBuf};
 
 use super::{Listing, MAX_ROWS, MAX_SCAN, Row};
 use crate::catalog::{Entry, Kind};
+use crate::file_ops::trash;
 
 /// The root file system and what is mounted where removable and extra drives go.
 pub(super) fn drives() -> Vec<Entry> {
@@ -45,7 +46,68 @@ fn mounted_drives(mounts: &[u8]) -> Vec<PathBuf> {
         .collect()
 }
 
+/// A folder as short as it can be said: the home folder is "~".
+fn place(folder: &Path, home: Option<&Path>) -> String {
+    match home.and_then(|home| folder.strip_prefix(home).ok()) {
+        Some(rest) if rest.as_os_str().is_empty() => "~".to_owned(),
+        Some(rest) => format!("~/{}", rest.display()),
+        None => folder.display().to_string(),
+    }
+}
+
+/// The Trash lists what its folders hold: the old name, the folder it was in
+/// and when it was deleted.
+fn trashed() -> Listing {
+    let (items, all) = trash::items(MAX_ROWS);
+    let mut listing = Listing {
+        rows: Vec::new(),
+        folders: 0,
+        limited: !all,
+        skipped: 0,
+    };
+    let home = crate::native::home();
+    for item in items {
+        let Ok(metadata) = fs::symlink_metadata(&item.path) else {
+            listing.skipped += 1;
+            continue;
+        };
+        let directory = metadata.is_dir();
+        listing.folders += usize::from(directory);
+        let label = crate::native::shown(&item.name);
+        let deleted = item.deleted.unwrap_or_default();
+        listing.rows.push(Row {
+            search_name: label.to_lowercase(),
+            entry: Entry {
+                label,
+                path: item.path,
+                kind: if directory { Kind::Folder } else { Kind::File },
+            },
+            // This column says where the item was.
+            file_type: item
+                .was
+                .as_deref()
+                .and_then(Path::parent)
+                .map_or_else(|| "Unknown".to_owned(), |was| place(was, home.as_deref())),
+            // The digits of a date sort like the date.
+            modified: deleted
+                .chars()
+                .filter(char::is_ascii_digit)
+                .collect::<String>()
+                .parse()
+                .unwrap_or(0),
+            modified_label: deleted
+                .get(..16)
+                .map_or_else(|| "—".to_owned(), |date| date.replace('T', "  ")),
+            bytes: metadata.len(),
+        });
+    }
+    listing
+}
+
 pub(super) fn list(path: &Path, show_hidden: bool) -> Result<Listing, String> {
+    if trash::root().is_some_and(|root| root == path) {
+        return Ok(trashed());
+    }
     let mut listing = Listing {
         rows: Vec::new(),
         folders: 0,
@@ -119,6 +181,17 @@ pub(super) fn list(path: &Path, show_hidden: bool) -> Result<Listing, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_home_folder_is_said_short() {
+        let home = Some(Path::new("/home/demo"));
+        assert_eq!(place(Path::new("/home/demo"), home), "~");
+        assert_eq!(place(Path::new("/home/demo/a/b"), home), "~/a/b");
+        assert_eq!(
+            place(Path::new("/home/demolition"), home),
+            "/home/demolition"
+        );
+    }
 
     #[test]
     fn drives_come_from_the_usual_mount_folders() {

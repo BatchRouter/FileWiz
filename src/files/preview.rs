@@ -39,7 +39,7 @@ use super::model::byte_size;
 #[path = "../linux/preview.rs"]
 mod os;
 #[cfg(target_os = "linux")]
-use os::{local_file, open_data};
+pub(super) use os::{local_file, open_data};
 
 fn colors() -> wiz_ui::Palette {
     wiz_ui::theme::current(Product::CoreWiz)
@@ -47,10 +47,34 @@ fn colors() -> wiz_ui::Palette {
 #[cfg(windows)]
 const DRIVE_FIXED: u32 = 3;
 const MAX_TEXT: usize = 32 * 1024;
-const MAX_IMAGE_BYTES: usize = 12 * 1024 * 1024;
-const MAX_IMAGE_EDGE: u32 = 4096;
-const MAX_IMAGE_PIXELS: u64 = 8_000_000;
-const MAX_THUMBNAIL_EDGE: u32 = 720;
+
+/// How large a picture may be: its file, its sides, its pixels, the memory to
+/// decode it and the longest side that is kept.
+#[derive(Clone, Copy)]
+pub(super) struct Bounds {
+    file: usize,
+    edge: u32,
+    pixels: u64,
+    memory: u64,
+    kept: u32,
+}
+
+/// For the pane at the side.
+const PANE: Bounds = Bounds {
+    file: 12 * 1024 * 1024,
+    edge: 4096,
+    pixels: 8_000_000,
+    memory: 64 * 1024 * 1024,
+    kept: 720,
+};
+/// For quick look, which fills the window and has to take photos.
+pub(super) const LARGE: Bounds = Bounds {
+    file: 40 * 1024 * 1024,
+    edge: 12_000,
+    pixels: 40_000_000,
+    memory: 192 * 1024 * 1024,
+    kept: 2048,
+};
 #[cfg(windows)]
 const SKIP_ATTRIBUTES: u32 = FILE_ATTRIBUTE_OFFLINE
     | FILE_ATTRIBUTE_REPARSE_POINT
@@ -86,6 +110,11 @@ impl Preview {
                 self.content.as_ref().map(|content| &content.body),
                 Some(Body::Text { .. } | Body::Image { .. })
             )
+    }
+
+    /// What it shows now, so that nothing new is read while it is covered.
+    pub(super) fn selected(&self) -> Option<PathBuf> {
+        self.selected.clone()
     }
 
     pub(super) fn show(&mut self, ui: &mut Ui, path: Option<&Path>) {
@@ -250,7 +279,7 @@ impl Worker {
                 let Some(job) = job else { continue };
                 let cancelled = || thread_generation.load(Ordering::Acquire) != job.generation;
                 if !cancelled() {
-                    let content = load(&job.path, cancelled);
+                    let content = load(&job.path, PANE, cancelled);
                     if !cancelled() {
                         if send.send((job.generation, content)).is_err() {
                             break;
@@ -275,12 +304,12 @@ impl Worker {
     }
 }
 
-struct Content<T> {
+pub(super) struct Content<T> {
     bytes: Option<u64>,
-    body: Body<T>,
+    pub(super) body: Body<T>,
 }
 
-enum Body<T> {
+pub(super) enum Body<T> {
     Text { text: String, truncated: bool },
     Image { image: T, dimensions: [u32; 2] },
     Status(&'static str),
@@ -303,7 +332,11 @@ impl Content<ColorImage> {
     }
 }
 
-fn load(path: &Path, cancelled: impl Fn() -> bool) -> Content<ColorImage> {
+pub(super) fn load(
+    path: &Path,
+    bounds: Bounds,
+    cancelled: impl Fn() -> bool,
+) -> Content<ColorImage> {
     let (local, metadata, handles) = match local_file(path, &cancelled) {
         Ok(parts) => parts,
         Err(message) => {
@@ -314,7 +347,8 @@ fn load(path: &Path, cancelled: impl Fn() -> bool) -> Content<ColorImage> {
         }
     };
     let bytes = metadata.len();
-    let body = read_content(&local, bytes, handles, &cancelled).unwrap_or_else(Body::Status);
+    let body =
+        read_content(&local, bytes, handles, bounds, &cancelled).unwrap_or_else(Body::Status);
     Content {
         bytes: Some(bytes),
         body,
@@ -395,12 +429,12 @@ fn local_file(
     Err(LOCAL_ONLY)
 }
 
-enum Kind {
+pub(super) enum Kind {
     Text,
     Image(ImageFormat),
 }
 
-fn kind(path: &Path) -> Option<Kind> {
+pub(super) fn kind(path: &Path) -> Option<Kind> {
     let extension = path
         .extension()
         .and_then(|value| value.to_str())
@@ -433,15 +467,16 @@ fn read_content(
     path: &Path,
     size: u64,
     handles: Vec<File>,
+    bounds: Bounds,
     cancelled: &impl Fn() -> bool,
 ) -> Result<Body<ColorImage>, &'static str> {
     let kind = kind(path).ok_or("Preview supports text, PNG, and JPEG files.")?;
     let limit = match kind {
         Kind::Text => MAX_TEXT,
-        Kind::Image(_) => MAX_IMAGE_BYTES,
+        Kind::Image(_) => bounds.file,
     };
     if matches!(kind, Kind::Image(_)) && size > limit as u64 {
-        return Err("This image is larger than 12 MiB.");
+        return Err(TOO_LARGE);
     }
     if cancelled() {
         return Err("Select a file to preview it.");
@@ -485,9 +520,9 @@ fn read_content(
         }
         Kind::Image(format) => {
             if bytes.len() > limit {
-                return Err("This image is larger than 12 MiB.");
+                return Err(TOO_LARGE);
             }
-            decode_image(&bytes, format)
+            decode_image(&bytes, format, bounds)
         }
     }
 }
@@ -542,26 +577,34 @@ fn decode_utf16(bytes: &[u8], little_endian: bool, truncated: bool) -> Option<St
     String::from_utf16(&units).ok()
 }
 
-fn decode_image(bytes: &[u8], format: ImageFormat) -> Result<Body<ColorImage>, &'static str> {
-    fn reader(bytes: &[u8], format: ImageFormat) -> ImageReader<Cursor<&[u8]>> {
+const TOO_LARGE: &str = "This image is too large to preview.";
+
+pub(super) fn decode_image(
+    bytes: &[u8],
+    format: ImageFormat,
+    bounds: Bounds,
+) -> Result<Body<ColorImage>, &'static str> {
+    fn reader(bytes: &[u8], format: ImageFormat, bounds: Bounds) -> ImageReader<Cursor<&[u8]>> {
         let mut reader = ImageReader::with_format(Cursor::new(bytes), format);
         let mut limits = Limits::default();
-        limits.max_image_width = Some(MAX_IMAGE_EDGE);
-        limits.max_image_height = Some(MAX_IMAGE_EDGE);
-        limits.max_alloc = Some(64 * 1024 * 1024);
+        limits.max_image_width = Some(bounds.edge);
+        limits.max_image_height = Some(bounds.edge);
+        limits.max_alloc = Some(bounds.memory);
         reader.limits(limits);
         reader
     }
     const CORRUPT: &str = "This image could not be decoded within the preview limits.";
-    let (width, height) = reader(bytes, format)
+    let (width, height) = reader(bytes, format, bounds)
         .into_dimensions()
         .map_err(|_| CORRUPT)?;
-    if width == 0 || height == 0 || u64::from(width) * u64::from(height) > MAX_IMAGE_PIXELS {
+    if width == 0 || height == 0 || u64::from(width) * u64::from(height) > bounds.pixels {
         return Err("This image has too many pixels for preview.");
     }
-    let image = reader(bytes, format).decode().map_err(|_| CORRUPT)?;
-    let image = if width.max(height) > MAX_THUMBNAIL_EDGE {
-        image.thumbnail(MAX_THUMBNAIL_EDGE, MAX_THUMBNAIL_EDGE)
+    let image = reader(bytes, format, bounds)
+        .decode()
+        .map_err(|_| CORRUPT)?;
+    let image = if width.max(height) > bounds.kept {
+        image.thumbnail(bounds.kept, bounds.kept)
     } else {
         image
     }
@@ -611,11 +654,12 @@ mod tests {
         PngEncoder::new(&mut png)
             .write_image(&[255, 0, 0, 128], 1, 1, ExtendedColorType::Rgba8)
             .unwrap();
-        let Ok(Body::Image { image, dimensions }) = decode_image(&png, ImageFormat::Png) else {
+        let Ok(Body::Image { image, dimensions }) = decode_image(&png, ImageFormat::Png, PANE)
+        else {
             panic!("valid PNG preview fixture was rejected");
         };
         assert_eq!(dimensions, [1, 1]);
         assert_eq!(image.pixels[0].a(), 128);
-        assert!(decode_image(b"invalid image", ImageFormat::Jpeg).is_err());
+        assert!(decode_image(b"invalid image", ImageFormat::Jpeg, PANE).is_err());
     }
 }

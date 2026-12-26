@@ -125,6 +125,15 @@ impl Sort {
     }
 }
 
+/// What the address field says for a folder.
+fn address_of(path: &std::path::Path) -> String {
+    if super::is_trash(path) {
+        "Trash".to_owned()
+    } else {
+        path.to_string_lossy().into_owned()
+    }
+}
+
 pub(super) struct Tab {
     pub id: u64,
     pub revision: u64,
@@ -150,7 +159,7 @@ impl Tab {
         Self {
             id,
             revision: 0,
-            address: path.to_string_lossy().into_owned(),
+            address: address_of(&path),
             path,
             filter: String::new(),
             back: VecDeque::new(),
@@ -193,7 +202,7 @@ impl Tab {
     }
 
     pub fn restore_address(&mut self) {
-        self.address = self.path.to_string_lossy().into_owned();
+        self.address = address_of(&self.path);
     }
 
     pub fn refresh(&mut self) {
@@ -312,6 +321,8 @@ pub(super) enum Request {
         refresh: bool,
     },
     Capture(&'static str, Arc<egui::ColorImage>),
+    #[cfg(target_os = "linux")]
+    Trash(crate::file_ops::trash::Job),
 }
 
 pub(super) enum Event {
@@ -419,6 +430,18 @@ pub(super) fn worker(
                         result: Err(format!("Could not start the file operation ({error}).")),
                         refresh: false,
                     }),
+                    #[cfg(target_os = "linux")]
+                    Request::Trash(job) => {
+                        on_its_own("filewiz-trash", &updates, &ctx, move || Event::Operated {
+                            result: crate::file_ops::trash::perform(job),
+                            refresh: true,
+                        })
+                        .err()
+                        .map(|error| Event::Operated {
+                            result: Err(format!("Could not start the file operation ({error}).")),
+                            refresh: false,
+                        })
+                    }
                     Request::Capture(path, image) => Some(Event::Captured(
                         crate::save_screenshot(path, &image).is_ok(),
                     )),
