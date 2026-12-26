@@ -436,15 +436,21 @@ pub(crate) fn extract(
             other => other,
         }
     })?;
-    let result = extract_args(archive, members, &staging).and_then(|args| {
-        zwz(archive, &args, None, &mut follow(work, &staging))?;
-        only_plain(&staging)?;
-        if work.stop.load(Ordering::Relaxed) {
-            return Err(STOPPED);
-        }
-        let from = staging.join(inner);
-        deliver(&from, into).map_err(|_| CANNOT)
-    });
+    // `zwz` writes beside the folder it is given, so it gets one inside the
+    // work folder, where what it has written so far can be counted.
+    let out = staging.join("out");
+    let made = fs::create_dir(&out).map_err(|_| CANNOT);
+    let result = made
+        .and_then(|()| extract_args(archive, members, &out))
+        .and_then(|args| {
+            zwz(archive, &args, None, &mut follow(work, &staging))?;
+            only_plain(&out)?;
+            if work.stop.load(Ordering::Relaxed) {
+                return Err(STOPPED);
+            }
+            let from = out.join(inner);
+            deliver(&from, into).map_err(|_| CANNOT)
+        });
     if staging.exists() {
         remove(&staging);
     }

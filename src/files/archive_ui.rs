@@ -215,13 +215,14 @@ pub(super) struct Card {
     pub(super) places: String,
     pub(super) begun: Instant,
     pub(super) speed: Speed,
+    /// Whether the graph of its speed is open.
+    pub(super) details: bool,
 }
 
 pub(super) struct Unlock {
     pub(super) archive: PathBuf,
     pub(super) password: String,
     pub(super) wrong: bool,
-    pub(super) focus: bool,
     /// Without one, the list is read again.
     pub(super) then: Option<Job>,
 }
@@ -229,7 +230,6 @@ pub(super) struct Unlock {
 pub(super) struct ExtractTo {
     pub(super) job: Job,
     pub(super) folder: String,
-    pub(super) focus: bool,
 }
 
 #[derive(Default)]
@@ -332,6 +332,7 @@ impl Browser {
             places,
             begun: Instant::now(),
             speed: Speed::default(),
+            details: false,
         });
         self.send(Request::Archive(job));
     }
@@ -367,7 +368,6 @@ impl Browser {
             wrong: jobs::has_password(&archive),
             archive,
             password: String::new(),
-            focus: true,
             then,
         });
     }
@@ -500,7 +500,6 @@ impl Browser {
                     self.archives.to = Some(ExtractTo {
                         job,
                         folder: named.to_string_lossy().into_owned(),
-                        focus: true,
                     });
                 } else {
                     self.start(job);

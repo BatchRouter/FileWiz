@@ -4,7 +4,7 @@ use std::sync::Arc;
 use std::sync::atomic::Ordering;
 use std::time::Duration;
 
-use eframe::egui::{self, Align2, Context, Key, vec2};
+use eframe::egui::{self, Align2, Context, Key, Response, Ui, vec2};
 use wiz_ui::{
     Button, fonts,
     icons::Icon,
@@ -16,6 +16,15 @@ use super::Browser;
 use super::archive_ui::{Job, file_name, typed};
 use super::model::byte_size;
 use crate::archive::jobs;
+
+/// A dialog that opens by itself is only measured in its first frame, which
+/// forgets a request for the keyboard. So it is asked for until something has it.
+fn keep_focus(ui: &Ui, field: &Response) {
+    if !field.lost_focus() && ui.memory(|memory| memory.focused().is_none()) {
+        field.request_focus();
+        ui.ctx().request_repaint();
+    }
+}
 
 /// What is done before this has passed needs no card.
 const PATIENCE: Duration = Duration::from_millis(400);
@@ -31,7 +40,6 @@ impl Browser {
         let Some(mut unlock) = self.archives.unlock.take() else {
             return;
         };
-        let focus = std::mem::take(&mut unlock.focus);
         let (mut submit, mut cancel) = (false, false);
         let response = egui::Modal::new(egui::Id::new("filewiz-password")).show(ctx, |ui| {
             ui.set_width(374.0);
@@ -49,9 +57,7 @@ impl Browser {
                     .hint_text("Password")
                     .desired_width(350.0),
             );
-            if focus {
-                field.request_focus();
-            }
+            keep_focus(ui, &field);
             let ready = !unlock.password.is_empty();
             submit = ready && field.lost_focus() && ui.input(|input| input.key_pressed(Key::Enter));
             ui.add_space(13.0);
@@ -83,7 +89,6 @@ impl Browser {
         let Some(mut asked) = self.archives.to.take() else {
             return;
         };
-        let focus = std::mem::take(&mut asked.focus);
         let (mut submit, mut cancel) = (false, false);
         let response = egui::Modal::new(egui::Id::new("filewiz-extract-to")).show(ctx, |ui| {
             ui.set_width(460.0);
@@ -94,9 +99,7 @@ impl Browser {
                     .hint_text("Folder path")
                     .desired_width(440.0),
             );
-            if focus {
-                field.request_focus();
-            }
+            keep_focus(ui, &field);
             let ready = typed(&asked.folder).is_some();
             submit = ready && field.lost_focus() && ui.input(|input| input.key_pressed(Key::Enter));
             ui.add_space(13.0);
@@ -168,7 +171,7 @@ impl Browser {
                             },
                             can_pause: false,
                         };
-                        stop = transfer.show(ui, &mut false).is_some();
+                        stop = transfer.show(ui, &mut card.details).is_some();
                         return;
                     }
                     ui.label(fonts::weight(ui.ctx(), &card.title, 600.0).size(15.0));
