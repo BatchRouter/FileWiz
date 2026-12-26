@@ -12,9 +12,9 @@ use wiz_ui::{
     transfer::{Amount, State as Running, Transfer},
 };
 
-use super::Browser;
 use super::archive_ui::{Job, file_name, typed};
 use super::model::byte_size;
+use super::{Browser, answers};
 use crate::archive::jobs;
 
 /// A dialog that opens by itself is only measured in its first frame, which
@@ -60,11 +60,9 @@ impl Browser {
             keep_focus(ui, &field);
             let ready = !unlock.password.is_empty();
             submit = ready && field.lost_focus() && ui.input(|input| input.key_pressed(Key::Enter));
-            ui.add_space(13.0);
-            ui.horizontal(|ui| {
-                cancel = ui.button("Cancel").clicked();
-                submit |= ui.add_enabled(ready, egui::Button::new("Unlock")).clicked();
-            });
+            let (no, yes) = answers::answers(ui, "Unlock", ready);
+            cancel = no;
+            submit |= yes;
         });
         if cancel || response.should_close() {
             return;
@@ -102,13 +100,9 @@ impl Browser {
             keep_focus(ui, &field);
             let ready = typed(&asked.folder).is_some();
             submit = ready && field.lost_focus() && ui.input(|input| input.key_pressed(Key::Enter));
-            ui.add_space(13.0);
-            ui.horizontal(|ui| {
-                cancel = ui.button("Cancel").clicked();
-                submit |= ui
-                    .add_enabled(ready, egui::Button::new("Extract"))
-                    .clicked();
-            });
+            let (no, yes) = answers::answers(ui, "Extract", ready);
+            cancel = no;
+            submit |= yes;
         });
         if cancel || response.should_close() {
             return;

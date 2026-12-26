@@ -6,9 +6,9 @@ use wiz_ui::{
     icons::{self, Icon},
 };
 
-use super::archive_ui;
 use super::model::{Column, Row, Sort, byte_size};
 use super::{ADDRESS_ID, Action, Browser, FILTER_ID, MAX_TABS, Prompt};
+use super::{answers, archive_ui};
 use crate::catalog::{Entry, Kind};
 use crate::file_ops::Operation;
 
@@ -858,11 +858,9 @@ impl Browser {
                         (true, "Copy here")
                     }
                 };
-                ui.add_space(13.0);
-                ui.horizontal(|ui| {
-                    cancel = ui.button("Cancel").clicked();
-                    submit |= ui.add_enabled(ready, egui::Button::new(confirm)).clicked();
-                });
+                let (no, yes) = answers::answers(ui, confirm, ready);
+                cancel = no;
+                submit |= yes;
             });
         if cancel || response.should_close() {
             return;

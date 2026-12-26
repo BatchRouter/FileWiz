@@ -138,8 +138,7 @@ impl Properties {
                         }
                     }
                 });
-            ui.add_space(13.0);
-            close = ui.button("Close").clicked();
+            close = super::answers::close(ui);
         });
         !close && !dialog.should_close()
     }

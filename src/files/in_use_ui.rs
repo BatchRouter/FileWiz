@@ -5,8 +5,8 @@ use std::path::PathBuf;
 use eframe::egui::{self, Context};
 use wiz_ui::{Dialog, fonts};
 
-use super::Browser;
 use super::model::Request;
+use super::{Browser, answers};
 use crate::file_ops::Operation;
 use crate::in_use::{Holder, Users, is_busy};
 
@@ -109,8 +109,7 @@ impl Browser {
                         });
                     }
                 });
-            ui.add_space(13.0);
-            close = ui.button("Close").clicked();
+            close = answers::close(ui);
         });
         if asked.is_some() {
             self.used_by.asking = asked;

@@ -1,3 +1,4 @@
+mod answers;
 mod archive_dialogs;
 mod archive_ui;
 #[cfg_attr(target_os = "linux", path = "linux/clipboard_keys.rs")]
