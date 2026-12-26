@@ -34,6 +34,7 @@ use wiz_ui::{
 };
 
 use super::model::byte_size;
+use super::upright;
 
 #[cfg(target_os = "linux")]
 #[path = "../linux/preview.rs"]
@@ -82,6 +83,17 @@ pub(super) const LARGE: Bounds = Bounds {
     memory: 192 * 1024 * 1024,
     kept: 2048,
 };
+/// For the viewer, which zooms: photos of up to 64 million pixels, kept at
+/// `kept` on the longest side so that three of them stay small in memory.
+pub(super) fn zoomable(kept: u32) -> Bounds {
+    Bounds {
+        file: 64 * 1024 * 1024,
+        edge: 20_000,
+        pixels: 64_000_000,
+        memory: 256 * 1024 * 1024,
+        kept,
+    }
+}
 #[cfg(windows)]
 const SKIP_ATTRIBUTES: u32 = FILE_ATTRIBUTE_OFFLINE
     | FILE_ATTRIBUTE_REPARSE_POINT
@@ -607,19 +619,23 @@ pub(super) fn decode_image(
     if width == 0 || height == 0 || u64::from(width) * u64::from(height) > bounds.pixels {
         return Err("This image has too many pixels for preview.");
     }
-    let image = reader(bytes, format, bounds)
-        .decode()
-        .map_err(|_| CORRUPT)?;
-    let image = if width.max(height) > bounds.kept {
-        image.thumbnail(bounds.kept, bounds.kept)
-    } else {
-        image
-    }
-    .into_rgba8();
+    let (image, turned) = upright::decode(reader(bytes, format, bounds), bounds.memory, |image| {
+        if width.max(height) > bounds.kept {
+            image.thumbnail(bounds.kept, bounds.kept)
+        } else {
+            image
+        }
+    })
+    .ok_or(CORRUPT)?;
+    let image = image.into_rgba8();
     let size = [image.width() as usize, image.height() as usize];
     Ok(Body::Image {
         image: ColorImage::from_rgba_unmultiplied(size, image.as_raw()),
-        dimensions: [width, height],
+        dimensions: if turned {
+            [height, width]
+        } else {
+            [width, height]
+        },
     })
 }
 

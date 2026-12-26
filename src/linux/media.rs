@@ -15,6 +15,8 @@ use std::time::{Duration, Instant};
 const MAX_OUTPUT: u64 = 24 * 1024 * 1024;
 const TIME: Duration = Duration::from_secs(10);
 const SIDE: &str = "1600";
+/// What a program may say about a file.
+const MAX_FACTS: u64 = 64 * 1024;
 
 #[derive(Debug, PartialEq, Eq)]
 pub(super) enum Stop {
@@ -30,15 +32,30 @@ pub(super) enum Stop {
 pub(super) fn pdf_page(
     path: &Path,
     page: u32,
+    side: u32,
     cancelled: &impl Fn() -> bool,
 ) -> Result<Vec<u8>, Stop> {
     let mut command = Command::new("pdftoppm");
     let page = page.to_string();
     command
-        .args(["-png", "-singlefile", "-scale-to", SIDE])
+        .args(["-png", "-singlefile", "-scale-to", &side.to_string()])
         .args(["-f", &page, "-l", &page, "--"])
         .arg(path);
     run(command, MAX_OUTPUT, TIME, cancelled)
+}
+
+/// How many pages there are, when the program that says it is there.
+pub(super) fn pdf_pages(path: &Path, cancelled: &impl Fn() -> bool) -> Option<u32> {
+    let mut command = Command::new("pdfinfo");
+    command.arg("--").arg(path);
+    pages(&run(command, MAX_FACTS, TIME, cancelled).ok()?)
+}
+
+fn pages(facts: &[u8]) -> Option<u32> {
+    String::from_utf8_lossy(facts)
+        .lines()
+        .find_map(|line| line.strip_prefix("Pages:")?.trim().parse().ok())
+        .filter(|&pages| pages > 0)
 }
 
 /// One picture of a video as a PNG, from the first of two programs that is there.
@@ -168,6 +185,13 @@ mod tests {
         let mut command = Command::new("sh");
         command.args(["-c", script]);
         command
+    }
+
+    #[test]
+    fn the_number_of_pages_is_read_from_the_facts() {
+        assert_eq!(pages(b"Title: Pages: 9\nPages:          12\n"), Some(12));
+        assert_eq!(pages(b"Pages: none\n"), None);
+        assert_eq!(pages(b"Pages: 0\n"), None);
     }
 
     #[test]

@@ -3,11 +3,11 @@
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
-use eframe::egui::{self, Context, Key, Modifiers, TextureHandle};
+use eframe::egui::{Context, Key, Modifiers, TextureHandle};
 
 use super::Browser;
 use super::model::Row;
-use super::quick_load::{Class, Found, Loader, Wish, classify};
+use super::quick_load::{Class, Found, Shelf, Wish, classify};
 use crate::catalog::Kind;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -46,8 +46,7 @@ pub(super) struct Quick {
     pub(super) open: bool,
     /// What page keys ask a text to scroll, in heights of the view.
     pub(super) scroll: isize,
-    seen: Vec<(Wish, Found<TextureHandle>)>,
-    loader: Loader,
+    shelf: Shelf,
 }
 
 impl Quick {
@@ -64,38 +63,14 @@ impl Quick {
     }
 
     pub fn found(&self) -> Option<&Found<TextureHandle>> {
-        self.seen
-            .iter()
-            .find(|(wish, _)| wish.path == self.at && wish.page == self.page)
-            .map(|(_, found)| found)
+        self.shelf.found(&self.at, self.page)
     }
 
-    /// Reads what is shown and then the pictures before and after it, and lets
-    /// go of everything else.
     pub fn read(&mut self, ctx: &Context, current: Wish, beside: Vec<Wish>) {
-        let mut wanted = vec![current.clone()];
-        wanted.extend(beside);
-        while let Some((wish, found)) = self.loader.take() {
-            if matches!(found, Found::PastEnd) {
-                if wish == current {
-                    self.page -= 1;
-                    self.last_page = Some(self.page);
-                    ctx.request_repaint();
-                }
-            } else if wanted.contains(&wish) {
-                let found = found.map(|image| {
-                    ctx.load_texture("filewiz-quick", image, egui::TextureOptions::LINEAR)
-                });
-                self.seen.push((wish, found));
-            }
-        }
-        self.seen.retain(|(wish, _)| wanted.contains(wish));
-        self.loader.keep(&wanted);
-        let missing = wanted
-            .into_iter()
-            .find(|wish| self.seen.iter().all(|(seen, _)| seen != wish));
-        if let Some(wish) = missing {
-            self.loader.want(wish);
+        if self.shelf.read(ctx, current, beside) {
+            self.page -= 1;
+            self.last_page = Some(self.page);
+            ctx.request_repaint();
         }
     }
 }
@@ -141,8 +116,7 @@ impl Browser {
             last_page: None,
             open: true,
             scroll: 0,
-            seen: Vec::new(),
-            loader: Loader::start(ctx.clone()),
+            shelf: Shelf::new(ctx.clone()),
         });
         ctx.request_repaint();
     }
@@ -240,6 +214,7 @@ impl Browser {
             class: class_of(&row.entry.path, row.entry.kind),
             page,
             hidden: tab.show_hidden,
+            detail: 0,
         };
         let beside = [1, -1]
             .map(|by| step(rows.len(), now, by))

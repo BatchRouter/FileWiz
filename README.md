@@ -70,9 +70,35 @@ Open another tab with **Ctrl+T**. Press **Alt+P** to preview a selected file.
 | Alt+P | Toggle the preview pane |
 | Space | Open or close quick look |
 | Page Up / Page Down | Scroll text or turn PDF pages in quick look |
+| Ctrl+Enter | Open a picture or PDF in the viewer |
 | F5 | Refresh the current folder |
 | F2 / Ctrl+Shift+N | Rename a selected item or create a folder |
 | Delete | Confirm moving the selection to the Recycle Bin |
+
+## Viewer
+
+A window of its own for pictures and PDF files. It opens from **View** in the menu of a file, with **Ctrl+Enter**, or from a command line. **Enter** and a double click still open the app you chose.
+
+```sh
+filewiz --view ~/Pictures/photo.jpg
+```
+
+It shows PNG and JPEG pictures, turned the way the camera was held, and PDF pages where quick look can show them. The arrows go to the other pictures and PDF files of the folder, in name order. A file deleted or changed by another program is noticed. Turning changes only what you see, never the file.
+
+A picture can be 64 million pixels and 64 MB. At most 4096 pixels of its longer side are kept, for it and for the one before and after, so zooming further than that shows no more detail.
+
+| Shortcut | Action |
+| --- | --- |
+| Right or Space / Left or Shift+Space | The next or the previous file |
+| Home / End | The first or the last file |
+| + / - or Ctrl and the wheel | Zoom |
+| 0 / 1 | Fit the window, or the real size. A double click changes between them |
+| Up / Down, Ctrl+Left / Ctrl+Right, or drag | Move a picture larger than the window |
+| Page Up / Page Down | Turn PDF pages |
+| R / Shift+R | Turn right or left |
+| F or F11 / Esc | Full screen. Esc leaves it, then closes the window |
+| Ctrl+E | Show the folder |
+| Delete | Move to the Trash, after a question |
 
 ## Archives
 
@@ -108,7 +134,7 @@ cargo build --release --locked
 - Files open with their default app through `gio open` or `xdg-open`. A script or program is not run because it is executable.
 - Favorites and view preferences live in `~/.config/FileWiz`.
 
-`packaging/linux` holds a desktop entry and icon for packagers.
+`packaging/linux` holds desktop entries and an icon for packagers. `filewiz-view.desktop` offers the viewer for pictures and PDF files without showing it in the app menu or making it the default. Install it next to `filewiz.desktop`.
 
 ## Research and benchmarks
 

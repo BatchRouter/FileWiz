@@ -5,7 +5,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Arc, Mutex};
 
-use eframe::egui::{ColorImage, Context};
+use eframe::egui::{self, ColorImage, Context, TextureHandle};
 #[cfg(target_os = "linux")]
 use image::ImageFormat;
 
@@ -60,6 +60,17 @@ pub(super) struct Wish {
     pub class: Class,
     pub page: u32,
     pub hidden: bool,
+    /// The longest side the viewer wants kept, to zoom into. 0 for quick look.
+    pub detail: u32,
+}
+
+impl Wish {
+    fn bounds(&self) -> preview::Bounds {
+        match self.detail {
+            0 => preview::LARGE,
+            kept => preview::zoomable(kept),
+        }
+    }
 }
 
 pub(super) enum Found<T> {
@@ -73,7 +84,8 @@ pub(super) enum Found<T> {
         count: usize,
         more: bool,
     },
-    Page(T),
+    /// A page of a PDF, and how many there are when the viewer asked.
+    Page(T, Option<u32>),
     Frame(T),
     /// Seconds of sound, when the file says it.
     Sound(Option<u64>),
@@ -88,7 +100,7 @@ impl<T> Found<T> {
     pub fn map<U>(self, upload: impl FnOnce(T) -> U) -> Found<U> {
         match self {
             Self::Picture(image, size) => Found::Picture(upload(image), size),
-            Self::Page(image) => Found::Page(upload(image)),
+            Self::Page(image, pages) => Found::Page(upload(image), pages),
             Self::Frame(image) => Found::Frame(upload(image)),
             Self::Text { text, truncated } => Found::Text { text, truncated },
             Self::Folder { count, more } => Found::Folder { count, more },
@@ -176,6 +188,64 @@ impl Loader {
     }
 }
 
+/// What was read and is still wanted: the shown item and the ones beside it.
+pub(super) struct Shelf {
+    seen: Vec<(Wish, Found<TextureHandle>)>,
+    loader: Loader,
+}
+
+impl Shelf {
+    pub fn new(ctx: Context) -> Self {
+        Self {
+            seen: Vec::new(),
+            loader: Loader::start(ctx),
+        }
+    }
+
+    pub fn found(&self, path: &Path, page: u32) -> Option<&Found<TextureHandle>> {
+        self.seen
+            .iter()
+            .find(|(wish, _)| wish.path == path && wish.page == page)
+            .map(|(_, found)| found)
+    }
+
+    /// Drops what was read of a file that has changed.
+    pub fn forget(&mut self, path: &Path) {
+        self.seen.retain(|(wish, _)| wish.path != path);
+        self.loader.keep(&[]);
+    }
+
+    /// Reads what is shown and then what is beside it, and lets go of
+    /// everything else. `true` when the shown page is past the last one.
+    pub fn read(&mut self, ctx: &Context, current: Wish, beside: Vec<Wish>) -> bool {
+        let mut past_end = false;
+        let mut wanted = vec![current.clone()];
+        wanted.extend(beside);
+        while let Some((wish, found)) = self.loader.take() {
+            if matches!(found, Found::PastEnd) {
+                past_end |= wish == current;
+            } else if wanted.contains(&wish) {
+                // Smaller copies keep a large photo smooth when it is fitted.
+                let options = egui::TextureOptions {
+                    mipmap_mode: (wish.detail > 0).then_some(egui::TextureFilter::Linear),
+                    ..egui::TextureOptions::LINEAR
+                };
+                let found = found.map(|image| ctx.load_texture("filewiz-quick", image, options));
+                self.seen.push((wish, found));
+            }
+        }
+        self.seen.retain(|(wish, _)| wanted.contains(wish));
+        self.loader.keep(&wanted);
+        let missing = wanted
+            .into_iter()
+            .find(|wish| self.seen.iter().all(|(seen, _)| seen != wish));
+        if let Some(wish) = missing.filter(|wish| !(past_end && *wish == current)) {
+            self.loader.want(wish);
+        }
+        past_end
+    }
+}
+
 impl Drop for Loader {
     fn drop(&mut self) {
         // Gives up what is being read, and stops a program that reads it.
@@ -231,16 +301,16 @@ fn read_file(wish: &Wish, cancelled: &impl Fn() -> bool) -> Found<ColorImage> {
     match wish.class {
         Class::Folder => count(&wish.path, wish.hidden, cancelled),
         Class::Picture | Class::Text => {
-            match preview::load(&wish.path, preview::LARGE, cancelled).body {
+            match preview::load(&wish.path, wish.bounds(), cancelled).body {
                 Body::Text { text, truncated } => Found::Text { text, truncated },
                 Body::Image { image, dimensions } => Found::Picture(image, dimensions),
                 Body::Status(message) => Found::Problem(message),
             }
         }
         #[cfg(target_os = "linux")]
-        Class::Pdf => pdf(&wish.path, wish.page, cancelled),
+        Class::Pdf => pdf(wish, cancelled),
         #[cfg(target_os = "linux")]
-        Class::Video => video(&wish.path, cancelled),
+        Class::Video => video(&wish.path, wish.bounds(), cancelled),
         #[cfg(target_os = "linux")]
         Class::Sound => Found::Sound(sound_length(&wish.path, cancelled)),
         _ => Found::Nothing,
@@ -254,36 +324,44 @@ fn openable(path: &Path, cancelled: &impl Fn() -> bool) -> Result<PathBuf, &'sta
 }
 
 #[cfg(target_os = "linux")]
-fn picture(png: &[u8]) -> Result<ColorImage, &'static str> {
-    match preview::decode_image(png, ImageFormat::Png, preview::LARGE)? {
+fn picture(png: &[u8], bounds: preview::Bounds) -> Result<ColorImage, &'static str> {
+    match preview::decode_image(png, ImageFormat::Png, bounds)? {
         Body::Image { image, .. } => Ok(image),
         _ => Err("No picture could be made of this file."),
     }
 }
 
 #[cfg(target_os = "linux")]
-fn pdf(path: &Path, page: u32, cancelled: &impl Fn() -> bool) -> Found<ColorImage> {
+fn pdf(wish: &Wish, cancelled: &impl Fn() -> bool) -> Found<ColorImage> {
     const CANNOT: &str = "A PDF cannot be shown here.";
-    let path = match openable(path, cancelled) {
+    let path = match openable(&wish.path, cancelled) {
         Ok(path) => path,
         Err(message) => return Found::Problem(message),
     };
-    match media::pdf_page(&path, page, cancelled) {
-        Ok(png) => picture(&png).map_or_else(Found::Problem, Found::Page),
-        Err(media::Stop::Failed) if page > 1 => Found::PastEnd,
+    let zoomed = wish.detail > 0;
+    let side = if zoomed { 2400 } else { 1600 };
+    match media::pdf_page(&path, wish.page, side, cancelled) {
+        Ok(png) => picture(&png, wish.bounds()).map_or_else(Found::Problem, |image| {
+            let pages = zoomed.then(|| media::pdf_pages(&path, cancelled)).flatten();
+            Found::Page(image, pages)
+        }),
+        Err(media::Stop::Missing) => {
+            Found::Problem("Showing a PDF needs a program that is not installed.")
+        }
+        Err(media::Stop::Failed) if wish.page > 1 => Found::PastEnd,
         Err(media::Stop::TooSlow) => Found::Problem("This page takes too long to show."),
         Err(_) => Found::Problem(CANNOT),
     }
 }
 
 #[cfg(target_os = "linux")]
-fn video(path: &Path, cancelled: &impl Fn() -> bool) -> Found<ColorImage> {
+fn video(path: &Path, bounds: preview::Bounds, cancelled: &impl Fn() -> bool) -> Found<ColorImage> {
     let Ok(path) = openable(path, cancelled) else {
         return Found::Nothing;
     };
     media::video_picture(&path, cancelled)
         .ok()
-        .and_then(|png| picture(&png).ok())
+        .and_then(|png| picture(&png, bounds).ok())
         .map_or(Found::Nothing, Found::Frame)
 }
 
@@ -431,6 +509,7 @@ mod tests {
             class: Class::Folder,
             page: 1,
             hidden,
+            detail: 0,
         };
         let mut loader = Loader::start(Context::default());
         loader.want(wish(base.clone(), false));

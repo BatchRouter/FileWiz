@@ -6,6 +6,17 @@ fn main() {
         println!("filewiz {}", env!("CARGO_PKG_VERSION"));
         return;
     }
+    if std::env::args_os()
+        .nth(1)
+        .is_some_and(|arg| arg == "--view")
+        && let Some(file) = std::env::args_os().nth(2)
+    {
+        let file = std::path::PathBuf::from(file);
+        #[cfg(target_os = "linux")]
+        let file = filewiz::files::addressed(file);
+        filewiz::native::init_dpi();
+        return end(filewiz::files::view(file), false);
+    }
     let home = if cfg!(windows) { "USERPROFILE" } else { "HOME" };
     let path = args
         .nth(1)
@@ -24,9 +35,13 @@ fn main() {
     };
 
     filewiz::native::init_dpi();
-    if let Err(error) = filewiz::files::run(path) {
+    end(filewiz::files::run(path), verification);
+}
+
+fn end(result: Result<(), String>, quiet: bool) {
+    if let Err(error) = result {
         filewiz::log(&error);
-        if !verification {
+        if !quiet {
             report(&error);
         }
         std::process::exit(1);

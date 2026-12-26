@@ -130,7 +130,7 @@ impl Browser {
         } else {
             parts.push(row.modified_label.clone());
         }
-        if class == Class::Pdf && matches!(quick.found(), Some(Found::Page(_))) {
+        if class == Class::Pdf && matches!(quick.found(), Some(Found::Page(..))) {
             parts.push(format!("Page {}", quick.page));
         }
         Some(Facts {
@@ -208,7 +208,7 @@ fn show_found(
         Some(Found::Picture(image, [width, height])) => {
             picture(ui, image, vec2(*width as f32, *height as f32));
         }
-        Some(Found::Page(image) | Found::Frame(image)) => picture(ui, image, image.size_vec2()),
+        Some(Found::Page(image, _) | Found::Frame(image)) => picture(ui, image, image.size_vec2()),
         Some(Found::Text { text, truncated }) => {
             if *truncated {
                 ui.label(
