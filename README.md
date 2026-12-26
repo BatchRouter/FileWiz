@@ -54,7 +54,8 @@ Open another tab with **Ctrl+T**. Press **Alt+P** to preview a selected file.
 
 - Open several folders in tabs with independent Back and Forward history.
 - Jump to system places, drives, and pinned folders. Name filters apply to the current folder.
-- Sort by name, type, modified date, or size. Use the View menu to show hidden items, use compact rows, or open the preview pane.
+- Sort by name, type, modified date, or size. Open the preview pane from the View menu, and show hidden items or compact rows in Settings.
+- Press **Space** for quick look, a large view of the selected item over the list. The arrow keys go to the next and the previous item, or through the selected ones. **Enter** opens the item, and **Space** or **Esc** closes the view. It shows PNG and JPEG pictures, text, how many items a folder holds, and the name, type, size and date of everything else.
 - Copy with [CopyWiz](https://github.com/BatchRouter/CopyWiz). A copy that takes a moment shows how far it is, a graph of its speed, the time that is left and the current file, with buttons to pause and stop it. On Windows, the system still does moves, and copies where it has to ask something.
 - Preview supported text and image formats. Use cut, paste, rename, and properties through Windows file operations. Moving files to the Recycle Bin and copying dropped items require confirmation.
 
@@ -65,6 +66,8 @@ Open another tab with **Ctrl+T**. Press **Alt+P** to preview a selected file.
 | Alt+Left / Alt+Right / Alt+Up | Go Back, Forward, or Up |
 | Ctrl+L / Ctrl+F | Focus the address bar or filename filter |
 | Alt+P | Toggle the preview pane |
+| Space | Open or close quick look |
+| Page Up / Page Down | Scroll text or turn PDF pages in quick look |
 | F5 | Refresh the current folder |
 | F2 / Ctrl+Shift+N | Rename a selected item or create a folder |
 | Delete | Confirm moving the selection to the Recycle Bin |
@@ -78,7 +81,10 @@ cargo build --release --locked
 ./target/release/filewiz ~/Downloads
 ```
 
-- **Delete** moves items to the Trash. FileWiz uses `gio trash` when it is installed; without it, only the Trash in your home folder is used. It never deletes permanently.
+- **Delete** moves items to the Trash. FileWiz uses `gio trash` when it is installed; without it, only the Trash in your home folder is used.
+- **Trash** in the sidebar lists what was deleted from your home folder and from other drives, where each item was, and when it was deleted. **Put back** returns an item, makes its old folder again if needed, and never replaces a file.
+- Nothing is deleted permanently except with **Delete forever** or **Empty the trash** in the Trash. Both ask first.
+- Quick look shows PDF pages with `pdftoppm` and a picture of a video with `ffmpegthumbnailer` or `totem-video-thumbnailer`, if they are installed. It shows the length of WAV and FLAC files. Nothing plays by itself.
 - A paste or move never replaces a file. A taken name gets a new one.
 - Copy, cut and paste work with Nemo, Nautilus and Thunar on X11 and XWayland. In a native Wayland window the file clipboard works only inside that window.
 - Files open with their default app through `gio open` or `xdg-open`. A script or program is not run because it is executable.

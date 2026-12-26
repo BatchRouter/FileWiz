@@ -386,13 +386,9 @@ mod tests {
             std::thread::sleep(Duration::from_millis(5));
         };
         assert_eq!(seen.path, base.join("folder"));
-        assert!(matches!(
-            found,
-            Found::Folder {
-                count: 2,
-                more: false
-            }
-        ));
+        // A dot hides a file everywhere but on Windows.
+        let shown = if cfg!(windows) { 3 } else { 2 };
+        assert!(matches!(found, Found::Folder { count, more: false } if count == shown));
         assert!(matches!(
             count(&base.join("folder"), true, &|| false),
             Found::Folder { count: 3, .. }
