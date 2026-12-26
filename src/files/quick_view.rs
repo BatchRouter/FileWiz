@@ -198,8 +198,12 @@ fn show_found(
     let area = ui.available_size();
     match found {
         None => {
-            ui.add_space(area.y / 2.0 - 16.0);
-            ui.add(egui::Spinner::new().size(24.0));
+            ui.add_space((area.y / 2.0 - 16.0).max(0.0));
+            if motion::on(ui.ctx()) {
+                ui.add(egui::Spinner::new().size(24.0));
+            } else {
+                ui.label(RichText::new("Loading…").color(colors().muted));
+            }
         }
         Some(Found::Picture(image, [width, height])) => {
             picture(ui, image, vec2(*width as f32, *height as f32));

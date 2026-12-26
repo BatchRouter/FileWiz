@@ -216,3 +216,30 @@ fn drives_that_are_not_drives_are_left_out() {
         [PathBuf::from("/"), PathBuf::from("/media/demo/MY STICK")]
     );
 }
+
+#[test]
+fn a_drive_that_hangs_holds_up_nothing() {
+    static WAITING: Waiting = Mutex::new(Vec::new());
+    let tops = || vec![PathBuf::from("/quick"), PathBuf::from("/hangs")];
+    let ask = |top: PathBuf| {
+        if top == Path::new("/hangs") {
+            std::thread::sleep(Duration::from_secs(20));
+        }
+        top
+    };
+    let time = Duration::from_millis(200);
+    let started = Instant::now();
+    let (found, all) = ask_each(&WAITING, tops(), time, ask);
+    assert_eq!((found, all), (vec![PathBuf::from("/quick")], false));
+    std::thread::sleep(time);
+    // The next time it is not even waited for.
+    let again = Instant::now();
+    let (found, all) = ask_each(&WAITING, tops(), Duration::from_millis(100), ask);
+    assert_eq!((found.len(), all), (1, false));
+    assert!(
+        again.elapsed() < Duration::from_millis(90),
+        "{:?}",
+        again.elapsed()
+    );
+    assert!(started.elapsed() < Duration::from_secs(5));
+}

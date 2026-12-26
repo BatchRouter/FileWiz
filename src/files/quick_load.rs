@@ -140,6 +140,19 @@ impl Loader {
         }
     }
 
+    /// Gives up what is being read when nobody waits for it any more, which
+    /// also stops a program that reads it.
+    pub fn keep(&mut self, wanted: &[Wish]) {
+        if self
+            .busy
+            .as_ref()
+            .is_some_and(|wish| !wanted.contains(wish))
+        {
+            self.newest.fetch_add(1, Ordering::AcqRel);
+            self.busy = None;
+        }
+    }
+
     /// Reads this next, unless it is being read already.
     pub fn want(&mut self, wish: Wish) {
         if self.busy.as_ref() == Some(&wish) {

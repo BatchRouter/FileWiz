@@ -105,7 +105,7 @@ impl Browser {
             }
             ui.with_layout(
                 eframe::egui::Layout::right_to_left(eframe::egui::Align::Center),
-                |ui| self.view_menu(ui, false),
+                |ui| self.view_menu(ui, true),
             );
         });
     }

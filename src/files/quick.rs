@@ -90,6 +90,7 @@ impl Quick {
             }
         }
         self.seen.retain(|(wish, _)| wanted.contains(wish));
+        self.loader.keep(&wanted);
         let missing = wanted
             .into_iter()
             .find(|wish| self.seen.iter().all(|(seen, _)| seen != wish));

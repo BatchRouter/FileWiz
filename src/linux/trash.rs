@@ -9,6 +9,8 @@ use std::io::{self, Read};
 use std::os::unix::ffi::{OsStrExt, OsStringExt};
 use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt};
 use std::path::{Component, Path, PathBuf};
+use std::sync::{Mutex, PoisonError, mpsc};
+use std::time::{Duration, Instant};
 
 use super::{
     MAX_ITEMS, TRASH_RECORD, Target, holds_mount, item_status, move_item, remove_partial, short,
@@ -16,6 +18,7 @@ use super::{
 use crate::Progress;
 
 const MAX_RECORD: u64 = 16 * 1024;
+const DRIVE_TIME: Duration = Duration::from_secs(1);
 /// File systems that are not drives.
 const NOT_DRIVES: [&[u8]; 18] = [
     b"proc",
@@ -103,11 +106,69 @@ pub(crate) fn root() -> Option<PathBuf> {
     data().map(|data| data.join("Trash/files"))
 }
 
-/// The trash in the home folder and those of every drive.
-fn cans() -> Vec<Can> {
+/// The trash in the home folder and those of every drive that answers, and
+/// whether all of them did.
+fn cans() -> (Vec<Can>, bool) {
+    static WAITING: Waiting = Mutex::new(Vec::new());
     let mounts = fs::read("/proc/self/mounts").unwrap_or_default();
     let uid = unsafe { libc::geteuid() };
-    cans_of(data().as_deref(), &tops(&mounts), uid)
+    let mut cans = cans_of(data().as_deref(), &[], uid);
+    let ask = move |top: PathBuf| cans_of(None, &[top], uid);
+    let (found, all) = ask_each(&WAITING, tops(&mounts), DRIVE_TIME, ask);
+    for can in found.into_iter().flatten() {
+        if cans.iter().all(|known| known.base != can.base) {
+            cans.push(can);
+        }
+    }
+    (cans, all)
+}
+
+/// Drives that have been asked and have not answered, and since when.
+type Waiting = Mutex<Vec<(PathBuf, Instant)>>;
+
+/// Asks every drive at once. A network drive that hangs must not hold up the
+/// others, and is not asked again while it still has not answered.
+fn ask_each<T: Send + 'static>(
+    waiting: &'static Waiting,
+    tops: Vec<PathBuf>,
+    time: Duration,
+    ask: impl Fn(PathBuf) -> T + Clone + Send + 'static,
+) -> (Vec<T>, bool) {
+    let lock = || lock_of(waiting);
+    let (send, answers) = mpsc::channel();
+    let (mut asked, mut all) = (0, true);
+    for top in tops {
+        let now = Instant::now();
+        if lock()
+            .iter()
+            .any(|(other, since)| *other == top && since.elapsed() > time)
+        {
+            all = false;
+            continue;
+        }
+        lock().push((top.clone(), now));
+        let (send, ask) = (send.clone(), ask.clone());
+        let started = std::thread::Builder::new().spawn(move || {
+            let answer = ask(top.clone());
+            lock_of(waiting).retain(|entry| *entry != (top.clone(), now));
+            let _ = send.send(answer);
+        });
+        asked += usize::from(started.is_ok());
+    }
+    let deadline = Instant::now() + time;
+    let mut found = Vec::new();
+    while found.len() < asked {
+        let left = deadline.saturating_duration_since(Instant::now());
+        let Ok(answer) = answers.recv_timeout(left) else {
+            return (found, false);
+        };
+        found.push(answer);
+    }
+    (found, all)
+}
+
+fn lock_of(waiting: &Waiting) -> std::sync::MutexGuard<'_, Vec<(PathBuf, Instant)>> {
+    waiting.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 fn tops(mounts: &[u8]) -> Vec<PathBuf> {
@@ -174,13 +235,16 @@ fn make_home() {
 /// What the trash folders hold, at most `most` items, and whether that is all.
 pub(crate) fn items(most: usize) -> (Vec<Item>, bool) {
     make_home();
-    items_in(&cans(), most)
+    let (cans, answered) = cans();
+    let (items, all) = items_in(&cans, most);
+    (items, all && answered)
 }
 
 /// The folders whose changes change the list.
 pub(crate) fn watched() -> Vec<PathBuf> {
     make_home();
     cans()
+        .0
         .iter()
         .flat_map(|can| [can.files(), can.info()])
         .collect()
@@ -298,8 +362,8 @@ fn original(top: Option<&Path>, path: PathBuf) -> Option<PathBuf> {
 
 pub(crate) fn perform(job: Job) -> Result<String, String> {
     match job {
-        Job::PutBack(paths) => put_back(&cans(), &paths),
-        Job::Delete(paths) => delete(&cans(), &paths),
+        Job::PutBack(paths) => put_back(&cans().0, &paths),
+        Job::Delete(paths) => delete(&cans().0, &paths),
     }
 }
 
