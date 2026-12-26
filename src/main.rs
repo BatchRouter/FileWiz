@@ -13,6 +13,8 @@ fn main() {
         .unwrap_or_else(|| ".".into());
     let verification = args.any(|arg| arg == "--verify-files");
     let path = std::path::PathBuf::from(path);
+    #[cfg(target_os = "linux")]
+    let path = filewiz::files::addressed(path);
     // "Show in folder" callers may pass the file itself.
     #[cfg(target_os = "linux")]
     let path = match path.parent() {

@@ -146,7 +146,6 @@ fn a_broken_record_leaves_the_item_in_the_list() {
         b"\xff\x00nonsense",
     )
     .unwrap();
-    fs::write(fixture.cans[0].info().join("stale.trashinfo"), "").unwrap();
     let (items, _) = items_in(&fixture.cans, 10);
     assert!(items.len() == 2 && items.iter().all(|item| item.was.is_none()));
     assert!(
@@ -242,4 +241,34 @@ fn a_drive_that_hangs_holds_up_nothing() {
         again.elapsed()
     );
     assert!(started.elapsed() < Duration::from_secs(5));
+}
+
+#[test]
+fn a_record_that_was_just_written_is_kept() {
+    let fixture = Fixture::new("new-record");
+    let can = &fixture.cans[0];
+    let record = |name: &str, age: u64| {
+        fixture.record(name, "/somewhere");
+        let file = fs::File::options()
+            .write(true)
+            .open(can.record(OsStr::new(name)))
+            .unwrap();
+        let at = std::time::SystemTime::now() - Duration::from_secs(age);
+        file.set_modified(at).unwrap();
+    };
+    record("old", 600);
+    record("coming", 0);
+    forget_records(can);
+    assert!(!can.record(OsStr::new("old")).exists());
+    assert!(can.record(OsStr::new("coming")).exists());
+}
+
+#[test]
+fn addresses_of_other_programs_mean_a_folder() {
+    use crate::files::addressed;
+    assert_eq!(addressed("trash:///".into()), root().unwrap());
+    assert_eq!(addressed("file:///a/b%20c".into()), Path::new("/a/b c"));
+    for kept in ["/a/b%20c", "Documents", "file://other/x"] {
+        assert_eq!(addressed(kept.into()), Path::new(kept));
+    }
 }

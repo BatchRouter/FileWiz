@@ -65,7 +65,23 @@ pub fn clipboard_key(ctx: &egui::Context) -> Option<ClipboardKey> {
     }
 }
 
+/// The folder or file that an address means: `trash:///` for the Trash, and
+/// `file:///...` as other programs pass it. Anything else is a path already.
+#[cfg(target_os = "linux")]
+pub fn addressed(path: PathBuf) -> PathBuf {
+    use std::os::unix::ffi::OsStrExt;
+    let text = path.as_os_str().as_bytes();
+    let found = if text.starts_with(b"trash:") {
+        crate::file_ops::trash::root()
+    } else {
+        crate::file_ops::parse_uri(text)
+    };
+    found.unwrap_or(path)
+}
+
 pub fn run(path: PathBuf) -> Result<(), String> {
+    #[cfg(target_os = "linux")]
+    let path = addressed(path);
     let verify = std::env::args_os()
         .skip(2)
         .any(|arg| arg == "--verify-files");

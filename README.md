@@ -84,6 +84,7 @@ cargo build --release --locked
 - **Delete** moves items to the Trash. FileWiz uses `gio trash` when it is installed; without it, only the Trash in your home folder is used.
 - **Trash** in the sidebar lists what was deleted from your home folder and from other drives, where each item was, and when it was deleted. **Put back** returns an item, makes its old folder again if needed, and never replaces a file.
 - Nothing is deleted permanently except with **Delete forever** or **Empty the trash** in the Trash. Both ask first.
+- `filewiz trash:///` opens the Trash, so programs that show it can open FileWiz.
 - Quick look shows PDF pages with `pdftoppm` and a picture of a video with `ffmpegthumbnailer` or `totem-video-thumbnailer`, if they are installed. It shows the length of WAV and FLAC files. Nothing plays by itself.
 - A paste or move never replaces a file. A taken name gets a new one.
 - Copy, cut and paste work with Nemo, Nautilus and Thunar on X11 and XWayland. In a native Wayland window the file clipboard works only inside that window.

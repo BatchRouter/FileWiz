@@ -1182,6 +1182,9 @@ fn typed_path(current: &Path, text: &str) -> PathBuf {
     if text == current.to_string_lossy() || (text == "Trash" && super::is_trash(current)) {
         return current.to_owned();
     }
+    if text.trim_start().starts_with("trash:") || text.trim_start().starts_with("file://") {
+        return super::addressed(PathBuf::from(text.trim()));
+    }
     // Look on disk only when trimming would change something.
     let trimmed = text.trim().trim_matches('"');
     let text = if trimmed != text && Path::new(text).is_dir() {

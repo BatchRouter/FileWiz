@@ -486,8 +486,10 @@ fn delete_one(cans: &[Can], path: &Path) -> Result<(), String> {
     Ok(())
 }
 
-/// Removes records whose item is gone.
+/// Removes records whose item is gone. A program that moves something here
+/// writes the record first, so a new one is left alone.
 fn forget_records(can: &Can) {
+    const NEW: Duration = Duration::from_secs(60);
     if !can.sound() || !real_folder(&can.info()) {
         return;
     }
@@ -496,6 +498,13 @@ fn forget_records(can: &Can) {
         let Some(item) = name.as_bytes().strip_suffix(TRASH_RECORD.as_bytes()) else {
             continue;
         };
+        let old = record
+            .metadata()
+            .and_then(|metadata| metadata.modified())
+            .is_ok_and(|at| at.elapsed().is_ok_and(|age| age > NEW));
+        if !old {
+            continue;
+        }
         let item = can.files().join(OsStr::from_bytes(item));
         if fs::symlink_metadata(item).is_err_and(|error| error.kind() == io::ErrorKind::NotFound) {
             let _ = fs::remove_file(record.path());
