@@ -54,6 +54,8 @@ pub(super) struct Choosing {
     covered: bool,
     answer: Slot,
     done: bool,
+    /// Frames drawn, up to the one that asks for the keyboard.
+    frames: u8,
 }
 
 impl Choosing {
@@ -104,6 +106,7 @@ impl Choosing {
             covered: false,
             answer,
             done: false,
+            frames: 0,
         }
     }
 
@@ -361,6 +364,15 @@ impl Browser {
         let Some(choose) = &mut self.choosing else {
             return;
         };
+        // Window managers give a new window of another program no keys by
+        // itself. It is on screen after its first frame.
+        if choose.frames < 3 {
+            choose.frames += 1;
+            if choose.frames == 3 {
+                ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
+            }
+            ctx.request_repaint();
+        }
         choose.covered = choose.question.is_some() || egui::Popup::is_any_open(ctx);
         if choose.folder.as_ref().is_none_or(|(path, _)| *path != here) {
             let path = here.clone();
