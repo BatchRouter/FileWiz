@@ -136,6 +136,10 @@ cargo build --release --locked
 
 `packaging/linux` holds desktop entries and an icon for packagers. `filewiz-view.desktop` offers the viewer for pictures and PDF files without showing it in the app menu or making it the default. Install it next to `filewiz.desktop`.
 
+### Open and save window for other apps
+
+`filewiz --choose` reads one request as a line of JSON from standard input, shows a window to open or save files and writes the answer as JSON to standard output, `null` when it was cancelled. [ShellWiz](https://github.com/BatchRouter/ShellWiz) shows it for other apps through the desktop portal. The request and the answer are in `src/choose/request.rs`.
+
 ## Research and benchmarks
 
 The [file operations check](src/ops_probe.rs) exercises names with accented characters, Japanese text and emoji in a temporary directory. It checks that file contents survive the operations. For timing comparisons, use the same source files and destination drive and verify the resulting bytes.
