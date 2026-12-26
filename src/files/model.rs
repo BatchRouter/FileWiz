@@ -32,7 +32,7 @@ mod os;
 #[cfg(target_os = "linux")]
 use os::{drives, list};
 
-const MAX_ROWS: usize = 6_000;
+pub(super) const MAX_ROWS: usize = 6_000;
 const MAX_SCAN: usize = 24_000;
 const MAX_HISTORY: usize = 64;
 
@@ -50,6 +50,8 @@ pub(super) struct Listing {
     pub folders: usize,
     pub limited: bool,
     pub skipped: usize,
+    /// Set when this is a folder in an archive.
+    pub archive: Option<crate::archive::Place>,
 }
 
 impl Listing {
@@ -323,6 +325,9 @@ pub(super) enum Request {
     Capture(&'static str, Arc<egui::ColorImage>),
     #[cfg(target_os = "linux")]
     Trash(crate::file_ops::trash::Job),
+    Archive(super::archive_ui::Job),
+    InUse(Vec<PathBuf>),
+    AskClose(crate::in_use::Holder),
 }
 
 pub(super) enum Event {
@@ -341,6 +346,9 @@ pub(super) enum Event {
         refresh: bool,
     },
     Captured(bool),
+    Archive(super::archive_ui::Done),
+    InUse(Vec<PathBuf>, crate::in_use::Users),
+    Asked(Result<String, String>),
 }
 
 /// Runs slow work on a thread of its own, so nothing waits behind it.
@@ -401,7 +409,8 @@ pub(super) fn worker(
                     } => on_its_own("filewiz-list", &updates, &ctx, move || Event::Listed {
                         tab,
                         revision,
-                        result: list(&path, show_hidden),
+                        result: super::archive_ui::listed(&path, show_hidden)
+                            .unwrap_or_else(|| list(&path, show_hidden)),
                     })
                     .err()
                     .map(|error| Event::Listed {
@@ -442,6 +451,31 @@ pub(super) fn worker(
                             refresh: false,
                         })
                     }
+                    Request::Archive(job) => {
+                        let back = job.clone();
+                        on_its_own("filewiz-archive", &updates, &ctx, move || {
+                            Event::Archive(super::archive_ui::perform(job))
+                        })
+                        .err()
+                        .map(|error| {
+                            Event::Archive(super::archive_ui::Done {
+                                job: back,
+                                result: Err(format!("Could not start ({error}).")),
+                            })
+                        })
+                    }
+                    Request::InUse(items) => {
+                        on_its_own("filewiz-in-use", &updates, &ctx, move || {
+                            let users = crate::in_use::find(&items);
+                            Event::InUse(items, users)
+                        })
+                        .err()
+                        .map(|error| Event::Asked(Err(format!("Could not look ({error})."))))
+                    }
+                    Request::AskClose(holder) => Some(Event::Asked(
+                        crate::in_use::ask_to_close(&holder)
+                            .map(|()| format!("Asked “{}” to close.", holder.name)),
+                    )),
                     Request::Capture(path, image) => Some(Event::Captured(
                         crate::save_screenshot(path, &image).is_ok(),
                     )),
@@ -479,6 +513,7 @@ pub(super) fn list(path: &Path, show_hidden: bool) -> Result<Listing, String> {
         folders: 0,
         limited: false,
         skipped: 0,
+        archive: None,
     };
     let entries =
         fs::read_dir(path).map_err(|error| format!("Could not open folder ({error})."))?;
@@ -531,7 +566,7 @@ pub(super) fn list(path: &Path, show_hidden: bool) -> Result<Listing, String> {
 }
 
 #[cfg(windows)]
-fn local_date(ticks: u64) -> String {
+pub(super) fn local_date(ticks: u64) -> String {
     if ticks == 0 {
         return "—".into();
     }

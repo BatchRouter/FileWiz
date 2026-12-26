@@ -67,6 +67,13 @@ const PANE: Bounds = Bounds {
     memory: 64 * 1024 * 1024,
     kept: 720,
 };
+impl Bounds {
+    /// The largest file that is read.
+    pub(super) fn file(self) -> u64 {
+        self.file as u64
+    }
+}
+
 /// For quick look, which fills the window and has to take photos.
 pub(super) const LARGE: Bounds = Bounds {
     file: 40 * 1024 * 1024,

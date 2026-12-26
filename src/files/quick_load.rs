@@ -10,6 +10,7 @@ use eframe::egui::{ColorImage, Context};
 use image::ImageFormat;
 
 use super::preview::{self, Body};
+use crate::archive::{self, Place, jobs};
 
 #[cfg(target_os = "linux")]
 #[path = "../linux/media.rs"]
@@ -182,7 +183,51 @@ impl Drop for Loader {
     }
 }
 
+/// Shows a file of an archive through a copy of it, for pictures and text.
+fn read_inside(place: &Place, wish: &Wish, cancelled: &impl Fn() -> bool) -> Found<ColorImage> {
+    let index = match jobs::list(&place.archive, cancelled) {
+        Ok(index) => index,
+        Err(message) => return Found::Problem(message),
+    };
+    match wish.class {
+        Class::Folder => {
+            let names = index.folder(&place.inner);
+            Found::Folder {
+                count: names.map_or(0, |names| names.len()),
+                more: false,
+            }
+        }
+        Class::Picture | Class::Text => {
+            let size = index.node(&place.inner).map_or(0, |node| node.size);
+            if size > preview::LARGE.file() {
+                return Found::Problem("This file is too large to show.");
+            }
+            match jobs::take_out(&place.archive, &place.inner, cancelled) {
+                Ok(copy) => read_file(
+                    &Wish {
+                        path: copy,
+                        ..wish.clone()
+                    },
+                    cancelled,
+                ),
+                Err(archive::LOCKED) => {
+                    Found::Problem("This is locked. Open it to enter the password.")
+                }
+                Err(message) => Found::Problem(message),
+            }
+        }
+        _ => Found::Nothing,
+    }
+}
+
 fn read(wish: &Wish, cancelled: &impl Fn() -> bool) -> Found<ColorImage> {
+    match archive::split(&wish.path) {
+        Some(place) if !place.inner.is_empty() => read_inside(&place, wish, cancelled),
+        _ => read_file(wish, cancelled),
+    }
+}
+
+fn read_file(wish: &Wish, cancelled: &impl Fn() -> bool) -> Found<ColorImage> {
     match wish.class {
         Class::Folder => count(&wish.path, wish.hidden, cancelled),
         Class::Picture | Class::Text => {

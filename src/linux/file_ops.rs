@@ -148,7 +148,7 @@ fn rename(path: &Path, name: &str) -> Result<String, String> {
 }
 
 /// Renames only if nothing has the new name.
-fn rename_noreplace(from: &Path, to: &Path) -> io::Result<()> {
+pub(crate) fn rename_noreplace(from: &Path, to: &Path) -> io::Result<()> {
     let old = CString::new(from.as_os_str().as_bytes())?;
     let new = CString::new(to.as_os_str().as_bytes())?;
     if unsafe {
