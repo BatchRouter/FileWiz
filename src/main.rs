@@ -17,6 +17,13 @@ fn main() {
         filewiz::native::init_dpi();
         return end(filewiz::files::view(file), false);
     }
+    #[cfg(target_os = "linux")]
+    if std::env::args_os()
+        .nth(1)
+        .is_some_and(|arg| arg == "--choose")
+    {
+        return end(filewiz::files::choose(), true);
+    }
     let home = if cfg!(windows) { "USERPROFILE" } else { "HOME" };
     // ShellWiz has these windows too and tells them apart with this word.
     let mut args = args.skip(1).filter(|arg| arg != "--files");

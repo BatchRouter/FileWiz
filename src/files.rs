@@ -1,6 +1,10 @@
 mod answers;
 mod archive_dialogs;
 mod archive_ui;
+#[cfg(target_os = "linux")]
+mod choose;
+#[cfg(target_os = "linux")]
+mod choose_ui;
 #[cfg_attr(target_os = "linux", path = "linux/clipboard_keys.rs")]
 mod clipboard_keys;
 mod in_use_ui;
@@ -53,6 +57,8 @@ fn is_trash(path: &Path) -> bool {
 
 const ADDRESS_ID: &str = "filewiz-address";
 const FILTER_ID: &str = "filewiz-filter";
+/// The name under which the window for other apps saves.
+const NAME_ID: &str = "filewiz-name";
 
 /// What the keys for the file clipboard ask for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -87,6 +93,8 @@ pub fn addressed(path: PathBuf) -> PathBuf {
     found.unwrap_or(path)
 }
 
+#[cfg(target_os = "linux")]
+pub use choose::choose;
 pub use viewer::view;
 
 pub fn run(path: PathBuf) -> Result<(), String> {
@@ -266,6 +274,9 @@ struct Browser {
     forever: Option<trash_ui::Forever>,
     #[cfg(target_os = "linux")]
     properties: Option<properties::Properties>,
+    /// Set when this window only picks files for another app.
+    #[cfg(target_os = "linux")]
+    choosing: Option<Box<choose::Choosing>>,
 }
 
 impl Browser {
@@ -313,6 +324,8 @@ impl Browser {
             forever: None,
             #[cfg(target_os = "linux")]
             properties: None,
+            #[cfg(target_os = "linux")]
+            choosing: None,
         })
     }
 
@@ -328,7 +341,20 @@ impl Browser {
         if self.properties.is_some() || self.forever.is_some() {
             return true;
         }
+        #[cfg(target_os = "linux")]
+        if self.choosing.as_ref().is_some_and(|choose| choose.asking()) {
+            return true;
+        }
         self.prompt.is_some() || self.archives.dialog_open() || self.used_by.dialog_open()
+    }
+
+    /// Whether this window only picks files for another app. Then nothing is
+    /// cut, deleted or opened, and there is one tab.
+    fn choosing(&self) -> bool {
+        #[cfg(target_os = "linux")]
+        return self.choosing.is_some();
+        #[cfg(not(target_os = "linux"))]
+        false
     }
 
     fn available(&self) -> bool {
@@ -382,6 +408,10 @@ impl Browser {
                         .find(|candidate| candidate.id == tab && candidate.revision == revision)
                     {
                         tab.apply_listing(result);
+                        #[cfg(target_os = "linux")]
+                        if let Some(choose) = &self.choosing {
+                            choose.hide_unfit(tab);
+                        }
                     }
                 }
                 Event::Opened(result) => {
@@ -454,7 +484,11 @@ impl Browser {
     }
 
     fn activate(&mut self, entry: Entry) {
-        if self.enter(&entry) {
+        #[cfg(target_os = "linux")]
+        if self.choosing() && entry.kind != Kind::Folder {
+            return self.choose_file(entry);
+        }
+        if !self.choosing() && self.enter(&entry) {
         } else if entry.kind == Kind::Folder {
             self.status = None;
             self.tab_mut().navigate(entry.path);
@@ -484,6 +518,9 @@ impl Browser {
     fn action(&mut self, action: Action) {
         let tab = self.tab();
         if !action.enabled(tab.selection.len(), self.available()) {
+            return;
+        }
+        if self.choosing() && !matches!(action, Action::Open | Action::NewFolder) {
             return;
         }
         // An archive is only looked at: nothing in it can be changed.
@@ -670,6 +707,7 @@ impl Browser {
 
     fn receive_drop(&mut self, ctx: &egui::Context) {
         if self.probe.is_some()
+            || self.choosing()
             || self.dialog_open()
             || !self.available()
             || is_trash(&self.tab().path)
@@ -697,6 +735,8 @@ impl Browser {
     }
 
     fn select_path(&mut self, path: PathBuf, ctrl: bool, shift: bool) {
+        #[cfg(target_os = "linux")]
+        let (ctrl, shift) = self.choose_select(&path, ctrl, shift);
         let tab = self.tab_mut();
         let range = if shift {
             let anchor = tab.anchor.as_ref().or(tab.cursor.as_ref()).unwrap_or(&path);
@@ -747,11 +787,15 @@ impl Browser {
     fn text_focused(ctx: &egui::Context) -> bool {
         ctx.memory(|memory| {
             matches!(memory.focused(), Some(id)
-            if id == egui::Id::new(ADDRESS_ID) || id == egui::Id::new(FILTER_ID))
+            if [ADDRESS_ID, FILTER_ID, NAME_ID].map(egui::Id::new).contains(&id))
         })
     }
 
     fn keyboard(&mut self, ctx: &egui::Context, editing_before: bool) {
+        #[cfg(target_os = "linux")]
+        if self.choosing.is_some() {
+            return self.choose_keys(ctx, editing_before);
+        }
         let clipboard_shortcut = clipboard_keys::take(ctx);
         let address = egui::Id::new(ADDRESS_ID);
         let filter = egui::Id::new(FILTER_ID);
@@ -863,6 +907,8 @@ impl eframe::App for Browser {
         if !self.settings_open {
             self.receive_drop(ui.ctx());
         }
+        #[cfg(target_os = "linux")]
+        self.choose_poll(ui.ctx());
         let editing = Self::text_focused(ui.ctx()) || self.dialog_open() || self.settings_open;
         self.keep_open_while_busy(ui.ctx());
         self.render(ui);

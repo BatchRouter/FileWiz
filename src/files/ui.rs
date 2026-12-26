@@ -20,25 +20,42 @@ const COMPACT_ROW_HEIGHT: f32 = 24.0;
 
 impl Browser {
     pub(super) fn render(&mut self, ui: &mut Ui) {
-        Header::new(Product::FileWiz)
-            .window()
-            .show_inside(ui, |bar| {
-                bar.leading(|ui| self.tab_bar(ui));
-                bar.trailing(|ui| {
-                    if ui
-                        .add(Button::icon(Icon::Settings, "Settings (Ctrl+,)"))
-                        .clicked()
-                    {
-                        self.settings_open = true;
-                    }
-                });
+        #[cfg(target_os = "linux")]
+        let title = self.choosing.as_ref().map(|choose| choose.title.clone());
+        #[cfg(not(target_os = "linux"))]
+        let title: Option<String> = None;
+        let header = Header::new(Product::FileWiz);
+        let header = match &title {
+            Some(title) => header.title(title),
+            None => header,
+        };
+        header.window().show_inside(ui, |bar| {
+            if title.is_some() {
+                return;
+            }
+            bar.leading(|ui| self.tab_bar(ui));
+            bar.trailing(|ui| {
+                if ui
+                    .add(Button::icon(Icon::Settings, "Settings (Ctrl+,)"))
+                    .clicked()
+                {
+                    self.settings_open = true;
+                }
             });
+        });
         egui::Panel::top("filewiz-navigation")
             .frame(panel(colors().panel, 8))
             .show_inside(ui, |ui| self.navigation_bar(ui));
         egui::Panel::top("filewiz-actions")
             .frame(panel(colors().bg, 6))
             .show_inside(ui, |ui| self.actions_bar(ui));
+        // Drawn first, so the buttons of the answer are lowest.
+        #[cfg(target_os = "linux")]
+        if self.choosing.is_some() {
+            egui::Panel::bottom("filewiz-choose")
+                .frame(panel(colors().panel, 9))
+                .show_inside(ui, |ui| self.choose_row(ui));
+        }
         egui::Panel::bottom("filewiz-status")
             .frame(panel(colors().bg, 7))
             .show_inside(ui, |ui| self.status_bar(ui));
@@ -87,6 +104,8 @@ impl Browser {
         {
             self.properties = None;
         }
+        #[cfg(target_os = "linux")]
+        self.show_replace_question(ui.ctx());
         self.show_settings(ui.ctx());
     }
 
@@ -329,6 +348,10 @@ impl Browser {
     }
 
     fn actions_bar(&mut self, ui: &mut Ui) {
+        #[cfg(target_os = "linux")]
+        if self.choosing.is_some() {
+            return self.choose_actions(ui);
+        }
         let mut clicked = None;
         let available = self.available();
         let count = self.tab().selection.len();
@@ -452,12 +475,13 @@ impl Browser {
                         target = Some(path.clone());
                     }
                     response.context_menu(|ui| {
-                        if ui
-                            .add_enabled(
-                                self.tabs.len() < MAX_TABS,
-                                egui::Button::new("Open in new tab"),
-                            )
-                            .clicked()
+                        if !self.choosing()
+                            && ui
+                                .add_enabled(
+                                    self.tabs.len() < MAX_TABS,
+                                    egui::Button::new("Open in new tab"),
+                                )
+                                .clicked()
                         {
                             target = Some(path.clone());
                             new_tab = true;
@@ -501,12 +525,13 @@ impl Browser {
                             target = Some(entry.path.clone());
                         }
                         response.context_menu(|ui| {
-                            if ui
-                                .add_enabled(
-                                    self.tabs.len() < MAX_TABS,
-                                    egui::Button::new("Open in new tab"),
-                                )
-                                .clicked()
+                            if !self.choosing()
+                                && ui
+                                    .add_enabled(
+                                        self.tabs.len() < MAX_TABS,
+                                        egui::Button::new("Open in new tab"),
+                                    )
+                                    .clicked()
                             {
                                 target = Some(entry.path.clone());
                                 new_tab = true;
@@ -516,6 +541,7 @@ impl Browser {
                     }
                     #[cfg(target_os = "linux")]
                     if heading == "Places"
+                        && !self.choosing()
                         && let Some(trash) = crate::file_ops::trash::root()
                     {
                         let here = trash == self.tab().path;
@@ -576,6 +602,7 @@ impl Browser {
         let mut row_at = None;
         let mut intent = None;
         let visible = listing.filtered(&tab.filter);
+        let choosing = self.choosing();
         let available = self.available();
         if visible.is_empty() {
             ui.add_space(14.0);
@@ -623,6 +650,7 @@ impl Browser {
                     }
                     response.context_menu(|ui| {
                         if row.entry.kind == Kind::Folder
+                            && !choosing
                             && ui
                                 .add_enabled(
                                     available && self.tabs.len() < MAX_TABS,
@@ -640,6 +668,7 @@ impl Browser {
                         let folder = row.entry.kind == Kind::Folder;
                         if !inside
                             && !trash
+                            && !choosing
                             && viewer_math::counts(&row.entry.path, folder)
                             && ui.button("View   Ctrl+Enter").clicked()
                         {
@@ -668,7 +697,7 @@ impl Browser {
                             Action::Recycle,
                             Action::Properties,
                         ] {
-                            if inside && !matches!(action, Action::Open)
+                            if (inside || choosing) && !matches!(action, Action::Open)
                                 || trash
                                     && !matches!(
                                         action,
@@ -695,7 +724,10 @@ impl Browser {
                             count,
                             available,
                         };
-                        if !trash && let Some(extra) = archive_ui::menu(ui, &menu) {
+                        if !trash
+                            && !choosing
+                            && let Some(extra) = archive_ui::menu(ui, &menu)
+                        {
                             intent = Some(ListIntent::Extra(row.entry.path.clone(), extra));
                         }
                     });

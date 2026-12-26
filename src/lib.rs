@@ -3,6 +3,8 @@
 mod archive;
 #[cfg_attr(target_os = "linux", path = "linux/catalog.rs")]
 mod catalog;
+#[cfg(target_os = "linux")]
+pub mod choose;
 mod copying;
 #[cfg_attr(target_os = "linux", path = "linux/file_ops.rs")]
 pub mod file_ops;
