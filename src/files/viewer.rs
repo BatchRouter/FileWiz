@@ -491,7 +491,7 @@ pub fn view(path: PathBuf) -> Result<(), String> {
         persist_window: false,
         ..Default::default()
     };
-    eframe::run_native(
+    wiz_ui::start::open(
         "FileWiz",
         options,
         Box::new(move |cc| {
@@ -504,7 +504,6 @@ pub fn view(path: PathBuf) -> Result<(), String> {
             Ok(Box::new(Viewer::new(path, owner, &cc.egui_ctx, hidden)?))
         }),
     )
-    .map_err(|error| format!("The window could not be opened ({error})."))
 }
 
 #[cfg(test)]

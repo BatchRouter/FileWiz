@@ -577,7 +577,7 @@ fn show(request: Request, answer: Slot) -> Result<(), String> {
         persist_window: false,
         ..Default::default()
     };
-    eframe::run_native(
+    wiz_ui::start::open(
         "FileWiz",
         options,
         Box::new(move |cc| {
@@ -596,7 +596,6 @@ fn show(request: Request, answer: Slot) -> Result<(), String> {
             Ok(Box::new(browser))
         }),
     )
-    .map_err(|error| format!("Could not show the window ({error})."))
 }
 
 #[cfg(test)]
