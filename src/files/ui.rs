@@ -14,7 +14,6 @@ use crate::file_ops::Operation;
 fn colors() -> wiz_ui::Palette {
     wiz_ui::theme::current(Product::FileWiz)
 }
-const ALERT: Color32 = Color32::from_rgb(255, 178, 160);
 const ROW_HEIGHT: f32 = 31.0;
 const COMPACT_ROW_HEIGHT: f32 = 24.0;
 
@@ -499,7 +498,7 @@ impl Browser {
         });
         ui.add_space(9.0);
         if let Some(error) = &tab.error {
-            ui.colored_label(ALERT, error);
+            ui.colored_label(colors().danger, error);
             return;
         }
         let Some(listing) = &tab.listing else {
@@ -645,7 +644,7 @@ impl Browser {
                     .color(colors().muted),
             );
             if let Some((status, error)) = &self.status {
-                let color = if *error { ALERT } else { colors().accent };
+                let color = if *error { colors().danger } else { colors().accent };
                 ui.separator();
                 ui.add(
                     egui::Label::new(egui::RichText::new(status).size(12.0).color(color))
