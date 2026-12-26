@@ -6,6 +6,7 @@ use wiz_ui::{
     icons::{self, Icon},
 };
 
+use super::archive_ui;
 use super::model::{Column, Row, Sort, byte_size};
 use super::{ADDRESS_ID, Action, Browser, FILTER_ID, MAX_TABS, Prompt};
 use crate::catalog::{Entry, Kind};
@@ -74,6 +75,9 @@ impl Browser {
             }
         }
         self.quick_layer(ui.ctx());
+        self.ask_for_locked_list();
+        self.show_archive_dialogs(ui.ctx());
+        self.show_used_by(ui.ctx());
         self.show_prompt(ui.ctx());
         #[cfg(target_os = "linux")]
         self.show_trash_question(ui.ctx());
@@ -88,6 +92,11 @@ impl Browser {
 
     fn preview_pane(&mut self, ui: &mut Ui) {
         let selection = &self.tab().selection;
+        if self.inside().is_some() {
+            self.preview.hide();
+            ui.label("Press Space to look at a file in an archive.");
+            return;
+        }
         let path = if self.quick_is_open() {
             // Nothing new is read while quick look lies over this.
             self.preview.selected()
@@ -328,6 +337,9 @@ impl Browser {
         if super::is_trash(&self.tab().path) {
             return self.trash_bar(ui);
         }
+        if self.inside().is_some() {
+            return self.archive_bar(ui);
+        }
         ui.horizontal(|ui| {
             for action in Action::TOOLBAR {
                 let enabled = action.enabled(count, available);
@@ -547,6 +559,7 @@ impl Browser {
         ui.add_space(9.0);
         if let Some(error) = &tab.error {
             ui.colored_label(colors().danger, error);
+            self.archive_failed(ui);
             return;
         }
         let Some(listing) = &tab.listing else {
@@ -557,6 +570,7 @@ impl Browser {
         ui.spacing_mut().scroll = egui::style::ScrollStyle::thin();
         let columns = Columns::for_width(ui.available_width());
         let trash = super::is_trash(&tab.path);
+        let inside = listing.archive.is_some();
         let header = list_header(ui, columns, tab.sort, trash);
         let looked_at = self.quick.as_ref().map(|quick| quick.at.as_path());
         let mut row_at = None;
@@ -645,11 +659,12 @@ impl Browser {
                             Action::Recycle,
                             Action::Properties,
                         ] {
-                            if trash
-                                && !matches!(
-                                    action,
-                                    Action::Open | Action::Copy | Action::Properties
-                                )
+                            if inside && !matches!(action, Action::Open)
+                                || trash
+                                    && !matches!(
+                                        action,
+                                        Action::Open | Action::Copy | Action::Properties
+                                    )
                             {
                                 continue;
                             }
@@ -664,6 +679,15 @@ impl Browser {
                                 intent = Some(ListIntent::Menu(row.entry.path.clone(), action));
                                 ui.close();
                             }
+                        }
+                        let menu = archive_ui::Menu {
+                            entry: &row.entry,
+                            inside,
+                            count,
+                            available,
+                        };
+                        if !trash && let Some(extra) = archive_ui::menu(ui, &menu) {
+                            intent = Some(ListIntent::Extra(row.entry.path.clone(), extra));
                         }
                     });
                 }
@@ -693,6 +717,12 @@ impl Browser {
                         self.select_path(path, false, false);
                     }
                     self.put_back();
+                }
+                ListIntent::Extra(path, extra) => {
+                    if !self.tab().selection.contains(&path) {
+                        self.select_path(path.clone(), false, false);
+                    }
+                    self.extra(extra, Some(&path));
                 }
                 ListIntent::Menu(path, action) => {
                     if !self.tab().selection.contains(&path) {
@@ -860,6 +890,7 @@ enum ListIntent {
     Open(Entry),
     NewTab(PathBuf),
     Menu(PathBuf, Action),
+    Extra(PathBuf, archive_ui::Extra),
     Look(PathBuf),
     #[cfg(target_os = "linux")]
     PutBack(PathBuf),

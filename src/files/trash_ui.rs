@@ -43,6 +43,9 @@ impl Browser {
 
     fn trash_job(&mut self, job: Job) {
         if !self.operating {
+            if let Job::Delete(paths) = &job {
+                self.touched.clone_from(paths);
+            }
             self.send(Request::Trash(job));
         }
     }

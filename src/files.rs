@@ -1,5 +1,8 @@
+mod archive_dialogs;
+mod archive_ui;
 #[cfg_attr(target_os = "linux", path = "linux/clipboard_keys.rs")]
 mod clipboard_keys;
+mod in_use_ui;
 mod model;
 mod preferences;
 mod preview;
@@ -132,6 +135,7 @@ pub fn run(path: PathBuf) -> Result<(), String> {
             format!("Could not start FileWiz ({error}).")
         }
     })?;
+    crate::archive::jobs::clean_up();
     if let Some(verdict) = verdict {
         verdict
             .try_recv()
@@ -243,6 +247,11 @@ struct Browser {
     events: Receiver<Event>,
     captured: Option<bool>,
     probe: Option<Probe>,
+    archives: archive_ui::Archives,
+    used_by: in_use_ui::UsedBy,
+    /// What the running operation is about, and what was last cut.
+    touched: Vec<PathBuf>,
+    cut: Vec<PathBuf>,
     quick: Option<quick::Quick>,
     /// Where the row of the item in quick look was drawn.
     row_at: Option<egui::Rect>,
@@ -287,6 +296,10 @@ impl Browser {
             events,
             captured: None,
             probe: None,
+            archives: archive_ui::Archives::default(),
+            used_by: in_use_ui::UsedBy::default(),
+            touched: Vec::new(),
+            cut: Vec::new(),
             quick: None,
             row_at: None,
             #[cfg(target_os = "linux")]
@@ -308,7 +321,7 @@ impl Browser {
         if self.properties.is_some() || self.forever.is_some() {
             return true;
         }
-        self.prompt.is_some()
+        self.prompt.is_some() || self.archives.dialog_open() || self.used_by.dialog_open()
     }
 
     fn available(&self) -> bool {
@@ -377,9 +390,20 @@ impl Browser {
                         Ok(message) => (message, false),
                         Err(error) => (error, true),
                     });
+                    if let Some((error, true)) = self.status.clone() {
+                        self.look_if_busy(&error);
+                    }
                     if refresh {
                         self.tabs.iter_mut().for_each(Tab::refresh);
                     }
+                }
+                Event::Archive(done) => self.archive_done(done),
+                Event::InUse(items, users) => self.show_users(&items, users),
+                Event::Asked(result) => {
+                    self.status = Some(match result {
+                        Ok(message) => (message, false),
+                        Err(error) => (error, true),
+                    });
                 }
                 Event::Captured(success) => self.captured = Some(success),
             }
@@ -423,7 +447,8 @@ impl Browser {
     }
 
     fn activate(&mut self, entry: Entry) {
-        if entry.kind == Kind::Folder {
+        if self.enter(&entry) {
+        } else if entry.kind == Kind::Folder {
             self.status = None;
             self.tab_mut().navigate(entry.path);
         } else if !self.operating && !self.opening {
@@ -439,6 +464,7 @@ impl Browser {
 
     fn operate(&mut self, operation: Operation, refresh: bool) {
         if !self.operating {
+            self.touch(&operation);
             let progress = self.copying.follow();
             self.send(Request::Operate {
                 operation,
@@ -451,6 +477,10 @@ impl Browser {
     fn action(&mut self, action: Action) {
         let tab = self.tab();
         if !action.enabled(tab.selection.len(), self.available()) {
+            return;
+        }
+        // An archive is only looked at: nothing in it can be changed.
+        if self.inside().is_some() && !matches!(action, Action::Open) {
             return;
         }
         // In the Trash, Delete means for good, and nothing is moved or renamed.
@@ -612,6 +642,7 @@ impl Browser {
             || self.dialog_open()
             || !self.available()
             || is_trash(&self.tab().path)
+            || self.inside().is_some()
         {
             return;
         }

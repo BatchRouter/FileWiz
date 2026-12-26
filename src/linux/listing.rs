@@ -64,6 +64,7 @@ fn trashed() -> Listing {
         folders: 0,
         limited: !all,
         skipped: 0,
+        archive: None,
     };
     let home = crate::native::home();
     for item in items {
@@ -113,6 +114,7 @@ pub(super) fn list(path: &Path, show_hidden: bool) -> Result<Listing, String> {
         folders: 0,
         limited: false,
         skipped: 0,
+        archive: None,
     };
     let entries =
         fs::read_dir(path).map_err(|error| format!("Could not open folder ({error})."))?;
