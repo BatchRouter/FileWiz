@@ -644,7 +644,11 @@ impl Browser {
                     .color(colors().muted),
             );
             if let Some((status, error)) = &self.status {
-                let color = if *error { colors().danger } else { colors().accent };
+                let color = if *error {
+                    colors().danger
+                } else {
+                    colors().accent
+                };
                 ui.separator();
                 ui.add(
                     egui::Label::new(egui::RichText::new(status).size(12.0).color(color))
