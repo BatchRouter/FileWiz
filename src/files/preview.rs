@@ -612,12 +612,12 @@ pub(super) fn decode_image(
         reader.limits(limits);
         reader
     }
-    const CORRUPT: &str = "This image could not be decoded within the preview limits.";
+    const CORRUPT: &str = "This picture could not be read.";
     let (width, height) = reader(bytes, format, bounds)
         .into_dimensions()
         .map_err(|_| CORRUPT)?;
     if width == 0 || height == 0 || u64::from(width) * u64::from(height) > bounds.pixels {
-        return Err("This image has too many pixels for preview.");
+        return Err("This picture is too large to be shown here.");
     }
     let (image, turned) = upright::decode(reader(bytes, format, bounds), bounds.memory, |image| {
         if width.max(height) > bounds.kept {

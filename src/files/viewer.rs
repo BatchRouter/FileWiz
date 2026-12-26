@@ -376,7 +376,8 @@ impl Viewer {
             Command::Back if self.full => self.full_screen(ctx, false),
             Command::Back => ctx.send_viewport_cmd(ViewportCommand::Close),
             Command::Folder => {
-                if let Err(error) = start_again([self.folder().into_os_string()]) {
+                let args = ["--files".into(), self.folder().into_os_string()];
+                if let Err(error) = start_again(args) {
                     self.say(ctx, format!("The folder could not be shown ({error})."));
                 }
             }

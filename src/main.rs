@@ -1,7 +1,7 @@
 #![windows_subsystem = "windows"]
 
 fn main() {
-    let mut args = std::env::args_os();
+    let args = std::env::args_os();
     if args.len() == 2 && std::env::args_os().any(|arg| arg == "--version") {
         println!("filewiz {}", env!("CARGO_PKG_VERSION"));
         return;
@@ -18,8 +18,10 @@ fn main() {
         return end(filewiz::files::view(file), false);
     }
     let home = if cfg!(windows) { "USERPROFILE" } else { "HOME" };
+    // ShellWiz has these windows too and tells them apart with this word.
+    let mut args = args.skip(1).filter(|arg| arg != "--files");
     let path = args
-        .nth(1)
+        .next()
         .or_else(|| std::env::var_os(home))
         .unwrap_or_else(|| ".".into());
     let verification = args.any(|arg| arg == "--verify-files");
