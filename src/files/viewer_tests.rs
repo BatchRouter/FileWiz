@@ -45,14 +45,25 @@ fn the_arrows_go_through_pictures_and_pdf_files_in_name_order() {
     );
     std::fs::create_dir(base.join("z.png")).unwrap();
     let (mut viewer, ctx) = open(&base, "B.png");
-    assert_eq!(names(&viewer), ["a.jpg", "B.png", "c.pdf"]);
+    // A dot hides a file everywhere but on Windows.
+    let pictures = |viewer: &Viewer| {
+        let mut names = names(viewer);
+        names.retain(|name| !cfg!(windows) || name != ".hidden.png");
+        names
+    };
+    assert_eq!(pictures(&viewer), ["a.jpg", "B.png", "c.pdf"]);
     viewer.run(&ctx, Command::Step(isize::MAX));
     assert_eq!(title(viewer.path()), "c.pdf");
     viewer.run(&ctx, Command::Step(1));
     assert_eq!(title(viewer.path()), "c.pdf");
     assert!(viewer.said.is_some());
     viewer.run(&ctx, Command::Step(isize::MIN));
-    assert_eq!(title(viewer.path()), "a.jpg");
+    let first = if cfg!(windows) {
+        ".hidden.png"
+    } else {
+        "a.jpg"
+    };
+    assert_eq!(title(viewer.path()), first);
     assert!(viewer.said.is_none());
     // A hidden file that was asked for is there, with its hidden neighbours.
     let (hidden, _) = open(&base, ".hidden.png");
