@@ -141,19 +141,25 @@ fn new_folder(within: &Path, start: &str, private: bool) -> io::Result<PathBuf> 
             std::process::id(),
             SEQUENCE.fetch_add(1, Ordering::Relaxed)
         ));
-        let mut builder = fs::DirBuilder::new();
-        #[cfg(target_os = "linux")]
-        if private {
-            std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
-        }
-        #[cfg(not(target_os = "linux"))]
-        let _ = private;
-        match builder.create(&folder) {
+        match create(&folder, private) {
             Ok(()) => return Ok(folder),
             Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
             Err(error) => return Err(error),
         }
     }
+}
+
+#[cfg(target_os = "linux")]
+fn create(folder: &Path, private: bool) -> io::Result<()> {
+    use std::os::unix::fs::DirBuilderExt;
+    let mode = if private { 0o700 } else { 0o777 };
+    fs::DirBuilder::new().mode(mode).create(folder)
+}
+
+/// The temporary folder of Windows is already the user's own.
+#[cfg(not(target_os = "linux"))]
+fn create(folder: &Path, _private: bool) -> io::Result<()> {
+    fs::create_dir(folder)
 }
 
 /// The folder for single files that are looked at, made when first needed.

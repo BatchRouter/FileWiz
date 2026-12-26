@@ -57,6 +57,8 @@ Open another tab with **Ctrl+T**. Press **Alt+P** to preview a selected file.
 - Sort by name, type, modified date, or size. Open the preview pane from the View menu, and show hidden items or compact rows in Settings.
 - Press **Space** for quick look, a large view of the selected item over the list. The arrow keys go to the next and the previous item, or through the selected ones. **Enter** opens the item, and **Space** or **Esc** closes the view. It shows PNG and JPEG pictures, text, how many items a folder holds, and the name, type, size and date of everything else.
 - Copy with [CopyWiz](https://github.com/BatchRouter/CopyWiz). A copy that takes a moment shows how far it is, a graph of its speed, the time that is left and the current file, with buttons to pause and stop it. On Windows, the system still does moves, and copies where it has to ask something.
+- With [ZipWiz](https://github.com/BatchRouter/ZipWiz) installed, archives open like folders. See [Archives](#archives).
+- **Used by…** names the programs that have a file or a folder open, and can ask one of them to close.
 - Preview supported text and image formats. Use cut, paste, rename, and properties through Windows file operations. Moving files to the Recycle Bin and copying dropped items require confirmation.
 
 | Shortcut | Action |
@@ -71,6 +73,21 @@ Open another tab with **Ctrl+T**. Press **Alt+P** to preview a selected file.
 | F5 | Refresh the current folder |
 | F2 / Ctrl+Shift+N | Rename a selected item or create a folder |
 | Delete | Confirm moving the selection to the Recycle Bin |
+
+## Archives
+
+FileWiz uses the `zwz` command of [ZipWiz](https://github.com/BatchRouter/ZipWiz) when it is on `PATH`, and on Windows also where the ZipWiz setup puts it. Without it, archives open in their own app as before.
+
+- **Enter** or a double click opens a ZIP, 7z, TAR, RAR or ZWZ archive like a folder. **Back** and **Up** leave it. You can look and take out, and nothing in the archive can be changed. RAR also needs 7-Zip, as in ZipWiz.
+- A file inside opens from a private read-only copy, which is removed when FileWiz closes. Quick look shows pictures and text the same way.
+- The menu of an archive has **Extract here**, **Extract to** a folder named like it and **Extract to…**. The menu of any selection has **Compress to a ZIP**. A long job shows how far it is and has a button to stop it.
+- Nothing is written over. A taken name gets a new one.
+- A locked archive asks for its password, which goes to `zwz` through its standard input and is only kept in memory.
+- An archive with names that lead out of it, or with links, is not opened.
+
+## Which program is using a file
+
+**Used by…** in the menu of one item, and a refusal from the system because something is in use, name the programs that have the item or anything in it open. **Ask it to close** is a polite request, after a question, and never ends a program by force. Programs of other people cannot be seen. On Windows, a program that only has a folder as its current folder is not found.
 
 ## Linux
 
