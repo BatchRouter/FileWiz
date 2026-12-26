@@ -228,7 +228,7 @@ impl Card {
     /// Draws it in a window of its own. Closing that window stops the copy.
     pub fn show_window(&mut self, ctx: &egui::Context) {
         let id = egui::ViewportId::from_hash_of("filewiz-copy");
-        let builder = self.window();
+        let builder = wiz_ui::start::fit(self.window());
         ctx.show_viewport_immediate(id, builder, |ui, _| self.fill_window(ui));
     }
 
