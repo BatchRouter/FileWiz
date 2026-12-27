@@ -590,20 +590,6 @@ pub(super) fn local_date(ticks: u64) -> String {
     }
 }
 
-pub(super) fn byte_size(bytes: u64) -> String {
-    if bytes < 1024 {
-        return format!("{bytes} B");
-    }
-    let mut size = bytes as f64;
-    for unit in ["KiB", "MiB", "GiB", "TiB", "PiB", "EiB"] {
-        size /= 1024.0;
-        if size < 1024.0 {
-            return format!("{size:.1} {unit}");
-        }
-    }
-    format!("{bytes} B")
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -685,14 +671,5 @@ mod tests {
         tab.go_back();
         tab.navigate(PathBuf::from(r"C:\other"));
         assert!(tab.forward.is_empty());
-    }
-
-    #[test]
-    fn sizes_switch_to_binary_units_at_one_kibibyte() {
-        assert_eq!(byte_size(0), "0 B");
-        assert_eq!(byte_size(1023), "1023 B");
-        assert_eq!(byte_size(1024), "1.0 KiB");
-        assert_eq!(byte_size(1536), "1.5 KiB");
-        assert_eq!(byte_size(1024 * 1024), "1.0 MiB");
     }
 }

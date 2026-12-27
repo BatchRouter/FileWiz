@@ -537,7 +537,7 @@ pub fn choose() -> Result<(), String> {
 }
 
 fn kept() -> Option<PathBuf> {
-    let config = crate::native::xdg("XDG_CONFIG_HOME", ".config")?;
+    let config = wiz_base::folders::base(wiz_base::folders::Base::Local)?;
     Some(config.join("FileWiz/choose.json"))
 }
 

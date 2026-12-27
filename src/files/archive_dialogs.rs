@@ -13,9 +13,9 @@ use wiz_ui::{
 };
 
 use super::archive_ui::{Job, file_name, typed};
-use super::model::byte_size;
 use super::{Browser, answers};
 use crate::archive::jobs;
+use wiz_base::size::size;
 
 /// A dialog that opens by itself is only measured in its first frame, which
 /// forgets a request for the keyboard. So it is asked for until something has it.
@@ -177,7 +177,7 @@ impl Browser {
                         ui.label(if stopping {
                             "Stopping".to_owned()
                         } else {
-                            format!("{} written", byte_size(done))
+                            format!("{} written", size(done))
                         });
                         let button = Button::quiet(Icon::Stop, "Stop");
                         stop = ui.add_enabled(!stopping, button).clicked();
