@@ -477,7 +477,7 @@ pub(super) fn worker(
                             .map(|()| format!("Asked “{}” to close.", holder.name)),
                     )),
                     Request::Capture(path, image) => Some(Event::Captured(
-                        crate::save_screenshot(path, &image).is_ok(),
+                        wiz_ui::save_screenshot(path, &image).is_ok(),
                     )),
                 };
                 let Some(event) = event else { continue };
