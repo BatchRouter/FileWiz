@@ -9,10 +9,10 @@ use wiz_ui::{
 };
 
 use super::Browser;
-use super::model::byte_size;
 use super::quick::class_of;
 use super::quick_load::{Class, Found};
 use super::ui::file_icon;
+use wiz_base::size::size;
 
 fn colors() -> wiz_ui::Palette {
     wiz_ui::theme::current(Product::FileWiz)
@@ -123,7 +123,7 @@ impl Browser {
             parts.push(format!("{width} × {height}"));
         }
         if class != Class::Folder {
-            parts.push(byte_size(row.bytes));
+            parts.push(size(row.bytes));
         }
         if trash {
             parts.push(format!("Deleted {}", row.modified_label));

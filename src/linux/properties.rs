@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 use eframe::egui::{self, RichText, vec2};
 use wiz_ui::{Product, fonts};
 
-use super::model::byte_size;
+use wiz_base::size::size;
 
 #[derive(Clone, Default)]
 struct Details {
@@ -237,9 +237,9 @@ fn summary(files: u64, folders: u64) -> String {
 
 fn size_text(bytes: u64) -> String {
     if bytes < 1024 {
-        byte_size(bytes)
+        size(bytes)
     } else {
-        format!("{} ({bytes} bytes)", byte_size(bytes))
+        format!("{} ({bytes} bytes)", size(bytes))
     }
 }
 

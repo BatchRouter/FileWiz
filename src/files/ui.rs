@@ -6,11 +6,12 @@ use wiz_ui::{
     icons::{self, Icon},
 };
 
-use super::model::{Column, Row, Sort, byte_size};
+use super::model::{Column, Row, Sort};
 use super::{ADDRESS_ID, Action, Browser, FILTER_ID, MAX_TABS, Prompt};
 use super::{answers, archive_ui, viewer_math};
 use crate::catalog::{Entry, Kind};
 use crate::file_ops::Operation;
+use wiz_base::size::size;
 
 fn colors() -> wiz_ui::Palette {
     wiz_ui::theme::current(Product::FileWiz)
@@ -1084,7 +1085,7 @@ fn file_row(
         cell_text(
             ui,
             columns.get(rect, 3),
-            &byte_size(row.bytes),
+            &size(row.bytes),
             10.0,
             colors().muted,
             false,

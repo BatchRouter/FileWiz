@@ -33,8 +33,8 @@ use wiz_ui::{
     icons::{self, Icon},
 };
 
-use super::model::byte_size;
 use super::upright;
+use wiz_base::size::size;
 
 #[cfg(target_os = "linux")]
 #[path = "../linux/preview.rs"]
@@ -183,7 +183,7 @@ impl Preview {
             return;
         };
         if let Some(bytes) = content.bytes {
-            let mut details = byte_size(bytes);
+            let mut details = size(bytes);
             if let Body::Image {
                 dimensions: [width, height],
                 ..

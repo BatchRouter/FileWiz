@@ -1,13 +1,10 @@
-use std::fs::{self, OpenOptions};
-use std::io::Write;
+use std::fs;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
-use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
+use wiz_base::folders::{self, Base};
 
 const FAVORITES_LIMIT: usize = 24;
-static TEMP_SEQUENCE: AtomicU64 = AtomicU64::new(0);
 
 #[derive(Default, Deserialize, Serialize)]
 #[serde(default)]
@@ -25,13 +22,7 @@ pub(super) struct Preferences {
 
 impl Preferences {
     pub fn load(verify: bool) -> Self {
-        #[cfg(windows)]
-        let base = std::env::var_os("LOCALAPPDATA")
-            .map(PathBuf::from)
-            .filter(|path| path.is_absolute());
-        #[cfg(target_os = "linux")]
-        let base = crate::native::xdg("XDG_CONFIG_HOME", ".config");
-        let profile = base.map(|path| path.join("FileWiz").join("settings.json"));
+        let profile = folders::base(Base::Local).map(|path| path.join("FileWiz/settings.json"));
         Self::load_profile(profile, verify)
     }
 
@@ -112,20 +103,8 @@ impl Preferences {
         fs::create_dir_all(parent)
             .map_err(|error| format!("Creating the FileWiz settings directory: {error}"))?;
 
-        let temporary = parent.join(format!("settings.{}.tmp", temporary_suffix()));
-        let mut file = OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(&temporary)
-            .map_err(|error| format!("Creating temporary FileWiz settings: {error}"))?;
-        let written = file.write_all(&body).and_then(|()| file.sync_all());
-        drop(file);
-        let saved = written.and_then(|()| fs::rename(&temporary, profile));
-        if let Err(error) = saved {
-            let _ = fs::remove_file(&temporary);
-            return Err(format!("Saving FileWiz settings: {error}"));
-        }
-        Ok(())
+        wiz_base::save::replace(profile, &body)
+            .map_err(|error| format!("Saving FileWiz settings: {error}"))
     }
 
     pub fn toggle_favorite(&mut self, path: &Path) -> Result<(), String> {
@@ -174,18 +153,22 @@ fn same_path(left: &Path, right: &Path) -> bool {
     left.components().map(key).eq(right.components().map(key))
 }
 
-fn temporary_suffix() -> String {
-    let time = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap_or_default()
-        .as_nanos();
-    let sequence = TEMP_SEQUENCE.fetch_add(1, Ordering::Relaxed);
-    format!("{}-{time}-{sequence}", std::process::id())
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::atomic::{AtomicU64, Ordering};
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    static TEMP_SEQUENCE: AtomicU64 = AtomicU64::new(0);
+
+    fn temporary_suffix() -> String {
+        let time = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_nanos();
+        let sequence = TEMP_SEQUENCE.fetch_add(1, Ordering::Relaxed);
+        format!("{}-{time}-{sequence}", std::process::id())
+    }
 
     struct ProfileDirectory(PathBuf);
 
