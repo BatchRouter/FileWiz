@@ -4,27 +4,27 @@
 
 ## Install
 
-**[Download the universal installer for FileWiz (.ewz)](https://github.com/BatchRouter/FileWiz/releases/download/v0.2.0/FileWiz-Setup.ewz)**
+**[Download the universal installer for FileWiz (.ewz)](https://github.com/BatchRouter/FileWiz/releases/download/v0.2.1/FileWiz-Setup.ewz)**
 
-Windows 11 on x64 and ARM64. This is a preview.
+This preview runs on Windows 11 (x64 and ARM64) and [Linux x64](#linux).
 
 Open the file with [ExeWiz](https://batchrouter.github.io/ExeWiz/) and choose **Install**.
 
 Or run this in PowerShell. It checks the setup against the list of checksums and installs FileWiz for your account.
 
 ```powershell
-irm https://github.com/BatchRouter/FileWiz/releases/download/v0.2.0/install.ps1 | iex
+irm https://github.com/BatchRouter/FileWiz/releases/download/v0.2.1/install.ps1 | iex
 ```
 
 ### Downloads
 
 | System | Installer | Without installing |
 | --- | --- | --- |
-| Every system, with [ExeWiz](https://github.com/BatchRouter/ExeWiz) | [FileWiz-Setup.ewz](https://github.com/BatchRouter/FileWiz/releases/download/v0.2.0/FileWiz-Setup.ewz) |  |
-| Windows x64 | [Setup](https://github.com/BatchRouter/FileWiz/releases/download/v0.2.0/filewiz-windows-x64-setup.exe) | [ZIP](https://github.com/BatchRouter/FileWiz/releases/download/v0.2.0/FileWiz-windows-x64.zip) |
-| Windows ARM64 | [Setup](https://github.com/BatchRouter/FileWiz/releases/download/v0.2.0/filewiz-windows-arm64-setup.exe) | [ZIP](https://github.com/BatchRouter/FileWiz/releases/download/v0.2.0/FileWiz-windows-arm64.zip) |
+| Every system, with [ExeWiz](https://github.com/BatchRouter/ExeWiz) | [FileWiz-Setup.ewz](https://github.com/BatchRouter/FileWiz/releases/download/v0.2.1/FileWiz-Setup.ewz) |  |
+| Windows x64 | [Setup](https://github.com/BatchRouter/FileWiz/releases/download/v0.2.1/filewiz-windows-x64-setup.exe) | [ZIP](https://github.com/BatchRouter/FileWiz/releases/download/v0.2.1/FileWiz-windows-x64.zip) |
+| Windows ARM64 | [Setup](https://github.com/BatchRouter/FileWiz/releases/download/v0.2.1/filewiz-windows-arm64-setup.exe) | [ZIP](https://github.com/BatchRouter/FileWiz/releases/download/v0.2.1/FileWiz-windows-arm64.zip) |
 
-The ZIP runs without installing. Extract all files and open `filewiz.exe`. Compare a file with [SHA256SUMS](https://github.com/BatchRouter/FileWiz/releases/download/v0.2.0/SHA256SUMS) before you open it. The programs are not signed by Microsoft, so SmartScreen can warn about them.
+The ZIP runs without installing. Extract all files and open `filewiz.exe`. Compare a file with [SHA256SUMS](https://github.com/BatchRouter/FileWiz/releases/download/v0.2.1/SHA256SUMS) before you open it. The programs are not signed by Microsoft, so SmartScreen can warn about them.
 
 Double-clicking FileWiz starts in your home folder. Favorites and view preferences live in %LOCALAPPDATA%\FileWiz.
 
@@ -117,7 +117,7 @@ FileWiz uses the `zwz` command of [ZipWiz](https://github.com/BatchRouter/ZipWiz
 
 ## Linux
 
-The current 0.2.0 release has Windows downloads only. The Linux x64 packages below become available when the 0.2.1 preview is published.
+The 0.2.1 preview includes packages for Linux x64.
 
 | System | Installer | Without installing |
 | --- | --- | --- |
