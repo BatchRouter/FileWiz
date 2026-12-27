@@ -117,7 +117,15 @@ FileWiz uses the `zwz` command of [ZipWiz](https://github.com/BatchRouter/ZipWiz
 
 ## Linux
 
-FileWiz builds from the same code on Linux. There is no release download yet, so build it from source.
+The current 0.2.0 release has Windows downloads only. The Linux x64 packages below become available when the 0.2.1 preview is published.
+
+| System | Installer | Without installing |
+| --- | --- | --- |
+| Linux x64 | [DEB](https://github.com/BatchRouter/FileWiz/releases/download/v0.2.1/filewiz-linux-x64.deb), [RPM](https://github.com/BatchRouter/FileWiz/releases/download/v0.2.1/filewiz-linux-x64.rpm) | [AppImage](https://github.com/BatchRouter/FileWiz/releases/download/v0.2.1/filewiz-linux-x64.AppImage), [tar.gz](https://github.com/BatchRouter/FileWiz/releases/download/v0.2.1/FileWiz-linux-x64.tar.gz) |
+
+The [Linux installer script](https://github.com/BatchRouter/FileWiz/releases/download/v0.2.1/install.sh) checks the download against [SHA256SUMS](https://github.com/BatchRouter/FileWiz/releases/download/v0.2.1/SHA256SUMS) before installing it for your account.
+
+To build FileWiz from source on Linux, run these commands.
 
 ```sh
 cargo build --release --locked
@@ -134,7 +142,7 @@ cargo build --release --locked
 - Files open with their default app through `gio open` or `xdg-open`. A script or program is not run because it is executable.
 - Favorites and view preferences live in `~/.config/FileWiz`.
 
-`packaging/linux` holds desktop entries and an icon for packagers. `filewiz-view.desktop` offers the viewer for pictures and PDF files without showing it in the app menu or making it the default. Install it next to `filewiz.desktop`.
+`packaging/linux/share/applications` holds both desktop entries. BuildWiz installs the icon from `assets/filewiz.svg`. `filewiz-view.desktop` offers the viewer for pictures and PDF files without showing it in the app menu or making it the default. Install it next to `com.batchrouter.FileWiz.desktop`.
 
 ### Open and save window for other apps
 

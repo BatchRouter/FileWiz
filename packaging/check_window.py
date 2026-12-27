@@ -1,4 +1,6 @@
-"""Runs FileWiz's own check of its window on Windows: tabs, filter, sort, Back, Forward and previews.
+"""Checks both desktop entries in the Linux archive.
+
+Runs FileWiz's own check of its window on Windows: tabs, filter, sort, Back, Forward and previews.
 
 GitHub's Windows machines have no OpenGL driver. Mesa's software driver goes next to a copy of the
 program, so that it never ends up in a download.
@@ -8,6 +10,7 @@ from pathlib import Path
 import shutil
 import subprocess
 import sys
+import tarfile
 import tempfile
 import urllib.request
 
@@ -20,6 +23,20 @@ KINDS = {
 
 
 def main(system):
+    if system == "linux-x64":
+        # BuildWiz already opens the AppImage and installs the DEB and RPM.
+        # Also check that the portable archive keeps the separate viewer.
+        entries = ROOT / "packaging/linux/share/applications"
+        with tarfile.open(ROOT / "dist" / f"FileWiz-{system}.tar.gz") as bundle:
+            for name in ("com.batchrouter.FileWiz.desktop", "filewiz-view.desktop"):
+                entry = entries / name
+                subprocess.run(["desktop-file-validate", entry], check=True)
+                member = bundle.getmember(f"share/applications/{name}")
+                if not member.isfile() or bundle.extractfile(member).read() != entry.read_bytes():
+                    sys.exit(f"The archive changed {name}.")
+        print("FileWiz and its Viewer kept their desktop entries.")
+        return
+
     processor, digest = KINDS[system]
     pictures = [ROOT / "evidence" / name for name in ("filewiz.png", "filewiz-preview.png")]
     pictures[0].parent.mkdir(exist_ok=True)

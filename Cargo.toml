@@ -1,6 +1,6 @@
 [package]
 name = "filewiz"
-version = "0.2.0"
+version = "0.2.1"
 edition = "2024"
 rust-version = "1.92"
 default-run = "filewiz"
@@ -16,11 +16,10 @@ categories = ["filesystem", "gui"]
 
 [dependencies]
 eframe = { version = "0.34.3", default-features = false, features = ["default_fonts", "glow", "accesskit"] }
-wiz-ui = { git = "https://github.com/BatchRouter/DesignWiz.git", rev = "ae26ad803e9abc98a6f7986a2c3ecfc7e645e44d", features = ["window"] }
-wiz-base = { git = "https://github.com/BatchRouter/CoreWiz.git", rev = "c95513783b680f57a2d8120c5a9b3333e6ae7446" }
+wiz-ui = { git = "https://github.com/BatchRouter/DesignWiz.git", rev = "061078a3e28a682b30ffe2d2cb5769afc871c3a5", features = ["window"] }
+wiz-base = { git = "https://github.com/BatchRouter/CoreWiz.git", rev = "bf703bc76b1582bc51911875769af5852b671fde", default-features = false }
 copywiz-core = { git = "https://github.com/BatchRouter/CopyWiz.git", rev = "1fc198ab187bc354423012f5b585d677f6a4eb1c" }
 image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
-png = "0.18"
 raw-window-handle = "0.6"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
@@ -74,4 +73,4 @@ opt-level = 3
 
 # Keeps the scale of the screen on Linux. See third-party/README.md in DesignWiz.
 [patch.crates-io]
-winit = { git = "https://github.com/BatchRouter/DesignWiz.git", rev = "ae26ad803e9abc98a6f7986a2c3ecfc7e645e44d" }
+winit = { git = "https://github.com/BatchRouter/DesignWiz.git", rev = "061078a3e28a682b30ffe2d2cb5769afc871c3a5" }

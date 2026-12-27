@@ -2,13 +2,13 @@ use std::path::{Path, PathBuf};
 
 use eframe::egui::{self, Color32, Key, Rect, Response, Sense, Stroke, Ui, pos2, vec2};
 use wiz_ui::{
-    Button, Header, Product, fonts,
+    Button, Dialog, Empty, Header, Notice, Product, SearchField, fonts,
     icons::{self, Icon},
 };
 
 use super::model::{Column, Row, Sort};
 use super::{ADDRESS_ID, Action, Browser, FILTER_ID, MAX_TABS, Prompt};
-use super::{answers, archive_ui, viewer_math};
+use super::{archive_ui, viewer_math};
 use crate::catalog::{Entry, Kind};
 use crate::file_ops::Operation;
 use wiz_base::size::size;
@@ -188,7 +188,7 @@ impl Browser {
     }
 
     fn show_settings(&mut self, ctx: &egui::Context) {
-        use wiz_ui::settings::{SettingsPage, settings_card, settings_view};
+        use wiz_ui::settings::{SettingsPage, SettingsWindow, settings_card, settings_view};
 
         if !self.settings_open {
             return;
@@ -206,19 +206,7 @@ impl Browser {
                 keywords: &["hidden items", "hidden files", "new window"],
             },
         ];
-        let dialog = egui::Modal::new(egui::Id::new("filewiz-settings")).show(ctx, |ui| {
-            ui.set_min_size(vec2(610.0, 390.0));
-            Header::new(Product::FileWiz).contents(ui, |bar| {
-                bar.leading(|ui| ui.label("Settings"));
-                bar.trailing(|ui| {
-                    if ui
-                        .add(Button::icon(Icon::Close, "Close settings (Esc)"))
-                        .clicked()
-                    {
-                        ui.close();
-                    }
-                });
-            });
+        let close = SettingsWindow::new().size(610.0, 390.0).show(ctx, |ui| {
             settings_view(ui, &mut state, PAGES, |ui, id| match id {
                 "appearance" => settings_card(ui, "Folder view", None, |ui| {
                     let preview =
@@ -245,7 +233,7 @@ impl Browser {
             });
         });
         self.settings = state;
-        self.settings_open = !dialog.should_close();
+        self.settings_open = !close;
     }
 
     fn navigation_bar(&mut self, ui: &mut Ui) {
@@ -331,13 +319,9 @@ impl Browser {
                 }
             }
             ui.add_space(2.0);
+            let filter = SearchField::new(&mut self.tab_mut().filter, "Filter filenames");
             if ui
-                .add_sized(
-                    [filter_width, 32.0],
-                    wiz_ui::text_edit(ui, &mut self.tab_mut().filter)
-                        .id(egui::Id::new(FILTER_ID))
-                        .hint_text("Filter filenames"),
-                )
+                .add(filter.id(egui::Id::new(FILTER_ID)).width(filter_width))
                 .on_hover_text("Filter this folder (Ctrl+F)")
                 .changed()
             {
@@ -585,7 +569,7 @@ impl Browser {
         });
         ui.add_space(9.0);
         if let Some(error) = &tab.error {
-            ui.colored_label(colors().danger, error);
+            let _ = Notice::error(error).show(ui);
             self.archive_failed(ui);
             return;
         }
@@ -606,19 +590,12 @@ impl Browser {
         let choosing = self.choosing();
         let available = self.available();
         if visible.is_empty() {
-            ui.add_space(14.0);
-            ui.label(
-                egui::RichText::new(if tab.filter.trim().is_empty() {
-                    if trash {
-                        "The trash is empty."
-                    } else {
-                        "This folder has no visible items."
-                    }
-                } else {
-                    "No items match this filter."
-                })
-                .color(colors().muted),
-            );
+            let (icon, message) = match (tab.filter.trim().is_empty(), trash) {
+                (false, _) => (Icon::Search, "No items match this filter."),
+                (true, true) => (Icon::Trash, "The trash is empty."),
+                (true, false) => (Icon::Folder, "This folder has no visible items."),
+            };
+            let _ = Empty::new(icon, message, "").show(ui);
         } else {
             let mut scroll = egui::ScrollArea::vertical()
                 .id_salt(("filewiz-rows", tab.id, tab.revision))
@@ -832,82 +809,68 @@ impl Browser {
         let Some(mut prompt) = self.prompt.take() else {
             return;
         };
-        let mut submit = false;
-        let mut cancel = false;
         let focus = std::mem::take(&mut self.prompt_focus);
-        let response =
-            egui::Modal::new(egui::Id::new("filewiz-operation-dialog")).show(ctx, |ui| {
-                ui.set_width(374.0);
-                let title = match &prompt {
-                    Prompt::New { .. } => "New folder",
-                    Prompt::Rename { .. } => "Rename",
-                    Prompt::Recycle { .. } if cfg!(windows) => "Move to Recycle Bin",
-                    Prompt::Recycle { .. } => "Move to Trash",
-                    Prompt::CopyDrop { .. } => "Copy dropped items",
-                };
-                ui.label(fonts::heading(ui.ctx(), title).size(19.0));
-                ui.add_space(9.0);
-                let (ready, confirm) = match &mut prompt {
-                    Prompt::New { name, .. } | Prompt::Rename { name, .. } => {
-                        let field = ui.add(
-                            wiz_ui::text_edit(ui, name)
-                                .hint_text("Name")
-                                .desired_width(350.0),
-                        );
-                        if focus {
-                            field.request_focus();
-                            if let Some(mut state) = egui::TextEdit::load_state(ui.ctx(), field.id)
-                            {
-                                state
-                                    .cursor
-                                    .set_char_range(Some(egui::text::CCursorRange::two(
-                                        egui::text::CCursor::new(0),
-                                        egui::text::CCursor::new(name.chars().count()),
-                                    )));
-                                state.store(ui.ctx(), field.id);
-                            }
+        let (title, yes) = match &prompt {
+            Prompt::New { .. } => ("New folder", "Create"),
+            Prompt::Rename { .. } => ("Rename", "Rename"),
+            Prompt::Recycle { .. } if cfg!(windows) => {
+                ("Move to Recycle Bin", "Move to Recycle Bin")
+            }
+            Prompt::Recycle { .. } => ("Move to Trash", "Move to Trash"),
+            Prompt::CopyDrop { .. } => ("Copy dropped items", "Copy here"),
+        };
+        let text = match &prompt {
+            Prompt::Recycle { label, .. } => label.clone(),
+            Prompt::CopyDrop { paths, .. } if paths.len() == 1 => {
+                "Copy 1 dropped item to this folder?".to_owned()
+            }
+            Prompt::CopyDrop { paths, .. } => {
+                format!("Copy {} dropped items to this folder?", paths.len())
+            }
+            _ => String::new(),
+        };
+        let dialog = Dialog::new(title, &text).yes(yes).width(374.0);
+        let answer = match &mut prompt {
+            Prompt::New { name, .. } | Prompt::Rename { name, .. } => {
+                let ready = !name.trim().is_empty();
+                dialog.ready(ready).show_with(ctx, |ui| {
+                    let field = ui.add(
+                        wiz_ui::text_edit(ui, name)
+                            .hint_text("Name")
+                            .desired_width(f32::INFINITY),
+                    );
+                    if focus {
+                        field.request_focus();
+                        if let Some(mut state) = egui::TextEdit::load_state(ui.ctx(), field.id) {
+                            state
+                                .cursor
+                                .set_char_range(Some(egui::text::CCursorRange::two(
+                                    egui::text::CCursor::new(0),
+                                    egui::text::CCursor::new(name.chars().count()),
+                                )));
+                            state.store(ui.ctx(), field.id);
                         }
-                        let ready = !name.trim().is_empty();
-                        submit = ready
-                            && field.lost_focus()
-                            && ui.input(|input| input.key_pressed(Key::Enter));
-                        (
-                            ready,
-                            if title == "Rename" {
-                                "Rename"
-                            } else {
-                                "Create"
-                            },
-                        )
                     }
-                    Prompt::Recycle { label, .. } => {
-                        ui.label(label.as_str());
-                        (true, title)
-                    }
-                    Prompt::CopyDrop { paths, destination } => {
-                        if paths.len() == 1 {
-                            ui.label("Copy 1 dropped item to this folder?");
-                        } else {
-                            ui.label(format!(
-                                "Copy {} dropped items to this folder?",
-                                paths.len()
-                            ));
-                        }
-                        ui.label(
-                            egui::RichText::new(destination.to_string_lossy())
-                                .monospace()
-                                .color(colors().muted),
-                        );
-                        (true, "Copy here")
-                    }
-                };
-                let (no, yes) = answers::answers(ui, confirm, ready);
-                cancel = no;
-                submit |= yes;
-            });
-        if cancel || response.should_close() {
+                })
+            }
+            Prompt::Recycle { .. } => dialog.danger().show(ctx),
+            Prompt::CopyDrop { destination, .. } => dialog.show_with(ctx, |ui| {
+                ui.label(
+                    egui::RichText::new(destination.to_string_lossy())
+                        .monospace()
+                        .color(colors().muted),
+                );
+            }),
+        };
+        if answer == Some(false) {
             return;
         }
+        // The name can have changed in the frame of the answer.
+        let ready = match &prompt {
+            Prompt::New { name, .. } | Prompt::Rename { name, .. } => !name.trim().is_empty(),
+            _ => true,
+        };
+        let submit = ready && answer == Some(true);
         if submit {
             let operation = match prompt {
                 Prompt::New { parent, name } => Operation::NewFolder { parent, name },
@@ -979,45 +942,19 @@ impl Columns {
 }
 
 fn list_header(ui: &mut Ui, columns: Columns, sort: Sort, trash: bool) -> Option<Column> {
-    let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 29.0), Sense::hover());
-    ui.painter().rect_filled(rect, 5.0, colors().surface);
-    let mut clicked = None;
-    for (index, column) in Column::ALL.into_iter().enumerate() {
-        let cell = columns.get(rect, index);
+    let mut index = 0;
+    let header = Column::ALL.map(|column| {
         // The Trash says when an item was deleted and where it was.
         let label = match column {
             Column::Modified if trash => "Deleted",
             Column::Kind if trash => "Was in",
             _ => column.label(),
         };
-        let response = ui.interact(cell, ui.id().with(("filewiz-sort", index)), Sense::click());
-        response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, label));
-        if response.hovered() || response.has_focus() {
-            ui.painter().rect_filled(cell, 4.0, colors().active);
-        }
-        let sorted = column == sort.column;
-        let title = if sorted {
-            format!("{label} {}", if sort.ascending { "↑" } else { "↓" })
-        } else {
-            label.to_owned()
-        };
-        cell_text(
-            ui,
-            cell,
-            &title,
-            10.0,
-            if sorted {
-                colors().accent
-            } else {
-                colors().muted
-            },
-            true,
-        );
-        if response.clicked() {
-            clicked = Some(column);
-        }
-    }
-    clicked
+        let width = columns.0[index + 1] - columns.0[index];
+        index += 1;
+        wiz_ui::Column::new(column, label, width)
+    });
+    wiz_ui::sort_header(ui, &header, sort.column, sort.ascending)
 }
 
 fn file_row(

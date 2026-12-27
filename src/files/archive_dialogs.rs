@@ -4,27 +4,18 @@ use std::sync::Arc;
 use std::sync::atomic::Ordering;
 use std::time::Duration;
 
-use eframe::egui::{self, Align2, Context, Key, Response, Ui, vec2};
+use eframe::egui::{self, Align2, Context, vec2};
 use wiz_ui::{
-    Button, fonts,
+    Button, Dialog, fonts,
     icons::Icon,
     motion,
     transfer::{Amount, State as Running, Transfer},
 };
 
+use super::Browser;
 use super::archive_ui::{Job, file_name, typed};
-use super::{Browser, answers};
 use crate::archive::jobs;
 use wiz_base::size::size;
-
-/// A dialog that opens by itself is only measured in its first frame, which
-/// forgets a request for the keyboard. So it is asked for until something has it.
-fn keep_focus(ui: &Ui, field: &Response) {
-    if !field.lost_focus() && ui.memory(|memory| memory.focused().is_none()) {
-        field.request_focus();
-        ui.ctx().request_repaint();
-    }
-}
 
 /// What is done before this has passed needs no card.
 const PATIENCE: Duration = Duration::from_millis(400);
@@ -40,34 +31,26 @@ impl Browser {
         let Some(mut unlock) = self.archives.unlock.take() else {
             return;
         };
-        let (mut submit, mut cancel) = (false, false);
-        let response = egui::Modal::new(egui::Id::new("filewiz-password")).show(ctx, |ui| {
-            ui.set_width(374.0);
-            ui.label(fonts::heading(ui.ctx(), "Password").size(19.0));
-            ui.add_space(9.0);
-            let name = file_name(&unlock.archive);
-            ui.label(format!("“{name}” is locked with a password."));
-            if unlock.wrong {
-                let danger = wiz_ui::palette(ui.ctx()).danger;
-                ui.colored_label(danger, "That password did not work.");
-            }
-            let field = ui.add(
-                wiz_ui::text_edit(ui, &mut unlock.password)
-                    .password(true)
-                    .hint_text("Password")
-                    .desired_width(350.0),
-            );
-            keep_focus(ui, &field);
-            let ready = !unlock.password.is_empty();
-            submit = ready && field.lost_focus() && ui.input(|input| input.key_pressed(Key::Enter));
-            let (no, yes) = answers::answers(ui, "Unlock", ready);
-            cancel = no;
-            submit |= yes;
-        });
-        if cancel || response.should_close() {
+        let name = file_name(&unlock.archive);
+        let text = format!("“{name}” is locked with a password.");
+        let answer = Dialog::new("Password", &text)
+            .yes("Unlock")
+            .width(374.0)
+            .ready(!unlock.password.is_empty())
+            .error(unlock.wrong.then_some("That password did not work."))
+            .show_with(ctx, |ui| {
+                ui.add(
+                    wiz_ui::text_edit(ui, &mut unlock.password)
+                        .password(true)
+                        .hint_text("Password")
+                        .desired_width(f32::INFINITY),
+                );
+            });
+        if answer == Some(false) {
             return;
         }
-        if !submit {
+        // The field can have changed in the frame of the answer.
+        if answer.is_none() || unlock.password.is_empty() {
             self.archives.unlock = Some(unlock);
             return;
         }
@@ -87,27 +70,22 @@ impl Browser {
         let Some(mut asked) = self.archives.to.take() else {
             return;
         };
-        let (mut submit, mut cancel) = (false, false);
-        let response = egui::Modal::new(egui::Id::new("filewiz-extract-to")).show(ctx, |ui| {
-            ui.set_width(460.0);
-            ui.label(fonts::heading(ui.ctx(), "Extract to").size(19.0));
-            ui.add_space(9.0);
-            let field = ui.add(
-                wiz_ui::text_edit(ui, &mut asked.folder)
-                    .hint_text("Folder path")
-                    .desired_width(440.0),
-            );
-            keep_focus(ui, &field);
-            let ready = typed(&asked.folder).is_some();
-            submit = ready && field.lost_focus() && ui.input(|input| input.key_pressed(Key::Enter));
-            let (no, yes) = answers::answers(ui, "Extract", ready);
-            cancel = no;
-            submit |= yes;
-        });
-        if cancel || response.should_close() {
+        let ready = typed(&asked.folder).is_some();
+        let answer = Dialog::new("Extract to", "")
+            .yes("Extract")
+            .width(460.0)
+            .ready(ready)
+            .show_with(ctx, |ui| {
+                ui.add(
+                    wiz_ui::text_edit(ui, &mut asked.folder)
+                        .hint_text("Folder path")
+                        .desired_width(f32::INFINITY),
+                );
+            });
+        if answer == Some(false) {
             return;
         }
-        match typed(&asked.folder).filter(|_| submit) {
+        match typed(&asked.folder).filter(|_| answer == Some(true)) {
             Some(folder) => {
                 let mut job = asked.job;
                 if let Job::Extract { into, .. } = &mut job {
