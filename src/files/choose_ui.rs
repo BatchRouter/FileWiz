@@ -1,6 +1,6 @@
 //! What the window for other apps draws below and above the list.
-use eframe::egui::{self, ComboBox, Key, Ui};
-use wiz_ui::{Button, Icon, Product, fonts};
+use eframe::egui::{self, Key, Ui};
+use wiz_ui::{Button, Dialog, Dropdown, Icon, Product};
 
 use super::{Action, Browser, NAME_ID, answers};
 use crate::choose::{Mode, clean, label};
@@ -74,15 +74,15 @@ impl Browser {
                         }
                         continue;
                     }
-                    ui.label(label(&choice.label));
-                    let shown = choice.options.iter().find(|(id, _)| id == value);
-                    ComboBox::from_id_salt(("filewiz-choice", at))
-                        .selected_text(shown.map_or_else(String::new, |(_, name)| label(name)))
-                        .show_ui(ui, |ui| {
-                            for (id, name) in &choice.options {
-                                ui.selectable_value(value, id.clone(), label(name));
-                            }
-                        });
+                    let name = label(&choice.label);
+                    ui.label(&name);
+                    let names: Vec<_> = (choice.options.iter())
+                        .map(|(id, name)| (id.clone(), label(name)))
+                        .collect();
+                    let options: Vec<_> = (names.iter())
+                        .map(|(id, name)| (id.clone(), name.as_str()))
+                        .collect();
+                    ui.push_id(at, |ui| wiz_ui::dropdown(ui, &name, value, &options));
                 }
             });
         }
@@ -100,16 +100,12 @@ impl Browser {
         ui.horizontal(|ui| {
             let filters = &choose.request.filters;
             if !filters.is_empty() && !choose.request.folder {
-                let name = |at: usize| clean(&filters[at].name, 60);
-                ComboBox::from_id_salt("filewiz-kinds")
-                    .width(220.0)
-                    .truncate()
-                    .selected_text(name(kind.min(filters.len() - 1)))
-                    .show_ui(ui, |ui| {
-                        for at in 0..filters.len() {
-                            ui.selectable_value(&mut kind, at, name(at));
-                        }
-                    });
+                let names: Vec<_> = (filters.iter())
+                    .map(|filter| clean(&filter.name, 60))
+                    .collect();
+                let options: Vec<_> = (names.iter().map(String::as_str)).enumerate().collect();
+                kind = kind.min(filters.len() - 1);
+                ui.add(Dropdown::new("Kind of file", &mut kind, &options).width(220.0));
             }
             let (cancel, accept) = answers::answers(ui, &choose.accept, ready);
             no |= cancel;
@@ -134,21 +130,12 @@ impl Browser {
         let Some(text) = question.map(|(text, _)| text.clone()) else {
             return;
         };
-        let mut answer = None;
-        let response = egui::Modal::new(egui::Id::new("filewiz-replace")).show(ctx, |ui| {
-            ui.set_width(374.0);
-            ui.label(fonts::heading(ui.ctx(), "Replace").size(19.0));
-            ui.add_space(9.0);
-            ui.label(text);
-            ui.label("What is in it now is lost.");
-            let (no, yes) = answers::answers(ui, "Replace", true);
-            if no || yes {
-                answer = Some(yes);
-            }
-        });
-        if response.should_close() {
-            answer = answer.or(Some(false));
-        }
+        let text = format!("{text}\nWhat is in it now is lost.");
+        let answer = Dialog::new("Replace", &text)
+            .yes("Replace")
+            .width(374.0)
+            .danger()
+            .show(ctx);
         if let Some(yes) = answer {
             self.replace(yes);
         }
