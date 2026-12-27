@@ -32,7 +32,7 @@ mod os;
 #[cfg(target_os = "linux")]
 use os::{drives, list};
 
-const MAX_ROWS: usize = 6_000;
+pub(super) const MAX_ROWS: usize = 6_000;
 const MAX_SCAN: usize = 24_000;
 const MAX_HISTORY: usize = 64;
 
@@ -50,6 +50,8 @@ pub(super) struct Listing {
     pub folders: usize,
     pub limited: bool,
     pub skipped: usize,
+    /// Set when this is a folder in an archive.
+    pub archive: Option<crate::archive::Place>,
 }
 
 impl Listing {
@@ -125,6 +127,15 @@ impl Sort {
     }
 }
 
+/// What the address field says for a folder.
+fn address_of(path: &std::path::Path) -> String {
+    if super::is_trash(path) {
+        "Trash".to_owned()
+    } else {
+        path.to_string_lossy().into_owned()
+    }
+}
+
 pub(super) struct Tab {
     pub id: u64,
     pub revision: u64,
@@ -150,7 +161,7 @@ impl Tab {
         Self {
             id,
             revision: 0,
-            address: path.to_string_lossy().into_owned(),
+            address: address_of(&path),
             path,
             filter: String::new(),
             back: VecDeque::new(),
@@ -193,7 +204,7 @@ impl Tab {
     }
 
     pub fn restore_address(&mut self) {
-        self.address = self.path.to_string_lossy().into_owned();
+        self.address = address_of(&self.path);
     }
 
     pub fn refresh(&mut self) {
@@ -312,6 +323,11 @@ pub(super) enum Request {
         refresh: bool,
     },
     Capture(&'static str, Arc<egui::ColorImage>),
+    #[cfg(target_os = "linux")]
+    Trash(crate::file_ops::trash::Job),
+    Archive(super::archive_ui::Job),
+    InUse(Vec<PathBuf>),
+    AskClose(crate::in_use::Holder),
 }
 
 pub(super) enum Event {
@@ -330,6 +346,9 @@ pub(super) enum Event {
         refresh: bool,
     },
     Captured(bool),
+    Archive(super::archive_ui::Done),
+    InUse(Vec<PathBuf>, crate::in_use::Users),
+    Asked(Result<String, String>),
 }
 
 /// Runs slow work on a thread of its own, so nothing waits behind it.
@@ -390,7 +409,8 @@ pub(super) fn worker(
                     } => on_its_own("filewiz-list", &updates, &ctx, move || Event::Listed {
                         tab,
                         revision,
-                        result: list(&path, show_hidden),
+                        result: super::archive_ui::listed(&path, show_hidden)
+                            .unwrap_or_else(|| list(&path, show_hidden)),
                     })
                     .err()
                     .map(|error| Event::Listed {
@@ -419,6 +439,43 @@ pub(super) fn worker(
                         result: Err(format!("Could not start the file operation ({error}).")),
                         refresh: false,
                     }),
+                    #[cfg(target_os = "linux")]
+                    Request::Trash(job) => {
+                        on_its_own("filewiz-trash", &updates, &ctx, move || Event::Operated {
+                            result: crate::file_ops::trash::perform(job),
+                            refresh: true,
+                        })
+                        .err()
+                        .map(|error| Event::Operated {
+                            result: Err(format!("Could not start the file operation ({error}).")),
+                            refresh: false,
+                        })
+                    }
+                    Request::Archive(job) => {
+                        let back = job.clone();
+                        on_its_own("filewiz-archive", &updates, &ctx, move || {
+                            Event::Archive(super::archive_ui::perform(job))
+                        })
+                        .err()
+                        .map(|error| {
+                            Event::Archive(super::archive_ui::Done {
+                                job: back,
+                                result: Err(format!("Could not start ({error}).")),
+                            })
+                        })
+                    }
+                    Request::InUse(items) => {
+                        on_its_own("filewiz-in-use", &updates, &ctx, move || {
+                            let users = crate::in_use::find(&items);
+                            Event::InUse(items, users)
+                        })
+                        .err()
+                        .map(|error| Event::Asked(Err(format!("Could not look ({error})."))))
+                    }
+                    Request::AskClose(holder) => Some(Event::Asked(
+                        crate::in_use::ask_to_close(&holder)
+                            .map(|()| format!("Asked “{}” to close.", holder.name)),
+                    )),
                     Request::Capture(path, image) => Some(Event::Captured(
                         crate::save_screenshot(path, &image).is_ok(),
                     )),
@@ -456,6 +513,7 @@ pub(super) fn list(path: &Path, show_hidden: bool) -> Result<Listing, String> {
         folders: 0,
         limited: false,
         skipped: 0,
+        archive: None,
     };
     let entries =
         fs::read_dir(path).map_err(|error| format!("Could not open folder ({error})."))?;
@@ -508,7 +566,7 @@ pub(super) fn list(path: &Path, show_hidden: bool) -> Result<Listing, String> {
 }
 
 #[cfg(windows)]
-fn local_date(ticks: u64) -> String {
+pub(super) fn local_date(ticks: u64) -> String {
     if ticks == 0 {
         return "—".into();
     }
@@ -530,20 +588,6 @@ fn local_date(ticks: u64) -> String {
     } else {
         "—".into()
     }
-}
-
-pub(super) fn byte_size(bytes: u64) -> String {
-    if bytes < 1024 {
-        return format!("{bytes} B");
-    }
-    let mut size = bytes as f64;
-    for unit in ["KiB", "MiB", "GiB", "TiB", "PiB", "EiB"] {
-        size /= 1024.0;
-        if size < 1024.0 {
-            return format!("{size:.1} {unit}");
-        }
-    }
-    format!("{bytes} B")
 }
 
 #[cfg(test)]
@@ -627,14 +671,5 @@ mod tests {
         tab.go_back();
         tab.navigate(PathBuf::from(r"C:\other"));
         assert!(tab.forward.is_empty());
-    }
-
-    #[test]
-    fn sizes_switch_to_binary_units_at_one_kibibyte() {
-        assert_eq!(byte_size(0), "0 B");
-        assert_eq!(byte_size(1023), "1023 B");
-        assert_eq!(byte_size(1024), "1.0 KiB");
-        assert_eq!(byte_size(1536), "1.5 KiB");
-        assert_eq!(byte_size(1024 * 1024), "1.0 MiB");
     }
 }

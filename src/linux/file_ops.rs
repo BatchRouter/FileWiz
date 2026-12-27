@@ -15,10 +15,12 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 mod clipboard;
+pub(crate) mod trash;
 
 use crate::Progress;
 use crate::copying::STOPPED;
 use clipboard::Files;
+pub(crate) use clipboard::{file_uri, parse_uri};
 
 const MAX_ITEMS: usize = 16_384;
 const MAX_NAME_BYTES: usize = 255;
@@ -146,7 +148,7 @@ fn rename(path: &Path, name: &str) -> Result<String, String> {
 }
 
 /// Renames only if nothing has the new name.
-fn rename_noreplace(from: &Path, to: &Path) -> io::Result<()> {
+pub(crate) fn rename_noreplace(from: &Path, to: &Path) -> io::Result<()> {
     let old = CString::new(from.as_os_str().as_bytes())?;
     let new = CString::new(to.as_os_str().as_bytes())?;
     if unsafe {

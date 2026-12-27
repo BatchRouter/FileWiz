@@ -1,5 +1,13 @@
+mod answers;
+mod archive_dialogs;
+mod archive_ui;
+#[cfg(target_os = "linux")]
+mod choose;
+#[cfg(target_os = "linux")]
+mod choose_ui;
 #[cfg_attr(target_os = "linux", path = "linux/clipboard_keys.rs")]
 mod clipboard_keys;
+mod in_use_ui;
 mod model;
 mod preferences;
 mod preview;
@@ -7,7 +15,16 @@ mod probe;
 #[cfg(target_os = "linux")]
 #[path = "linux/properties.rs"]
 pub mod properties;
+mod quick;
+mod quick_load;
+mod quick_view;
+#[cfg(target_os = "linux")]
+mod trash_ui;
 mod ui;
+mod upright;
+mod viewer;
+mod viewer_draw;
+mod viewer_math;
 #[cfg_attr(target_os = "linux", path = "linux/watch.rs")]
 mod watch;
 
@@ -27,8 +44,21 @@ const TRASH: &str = if cfg!(windows) {
 } else {
     "Trash"
 };
+/// Whether this folder stands for the Trash. Windows has its own.
+fn is_trash(path: &Path) -> bool {
+    #[cfg(target_os = "linux")]
+    return crate::file_ops::trash::root().is_some_and(|root| root == path);
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = path;
+        false
+    }
+}
+
 const ADDRESS_ID: &str = "filewiz-address";
 const FILTER_ID: &str = "filewiz-filter";
+/// The name under which the window for other apps saves.
+const NAME_ID: &str = "filewiz-name";
 
 /// What the keys for the file clipboard ask for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -49,7 +79,27 @@ pub fn clipboard_key(ctx: &egui::Context) -> Option<ClipboardKey> {
     }
 }
 
+/// The folder or file that an address means: `trash:///` for the Trash, and
+/// `file:///...` as other programs pass it. Anything else is a path already.
+#[cfg(target_os = "linux")]
+pub fn addressed(path: PathBuf) -> PathBuf {
+    use std::os::unix::ffi::OsStrExt;
+    let text = path.as_os_str().as_bytes();
+    let found = if text.starts_with(b"trash:") {
+        crate::file_ops::trash::root()
+    } else {
+        crate::file_ops::parse_uri(text)
+    };
+    found.unwrap_or(path)
+}
+
+#[cfg(target_os = "linux")]
+pub use choose::choose;
+pub use viewer::view;
+
 pub fn run(path: PathBuf) -> Result<(), String> {
+    #[cfg(target_os = "linux")]
+    let path = addressed(path);
     let verify = std::env::args_os()
         .skip(2)
         .any(|arg| arg == "--verify-files");
@@ -77,7 +127,7 @@ pub fn run(path: PathBuf) -> Result<(), String> {
         persist_window: false,
         ..Default::default()
     };
-    eframe::run_native(
+    wiz_ui::start::open(
         "FileWiz",
         options,
         Box::new(move |cc| {
@@ -97,9 +147,10 @@ pub fn run(path: PathBuf) -> Result<(), String> {
         if verify {
             "Files verification could not run the native window.".to_owned()
         } else {
-            format!("Could not start FileWiz ({error}).")
+            error
         }
     })?;
+    crate::archive::jobs::clean_up();
     if let Some(verdict) = verdict {
         verdict
             .try_recv()
@@ -211,8 +262,21 @@ struct Browser {
     events: Receiver<Event>,
     captured: Option<bool>,
     probe: Option<Probe>,
+    archives: archive_ui::Archives,
+    used_by: in_use_ui::UsedBy,
+    /// What the running operation is about, and what was last cut.
+    touched: Vec<PathBuf>,
+    cut: Vec<PathBuf>,
+    quick: Option<quick::Quick>,
+    /// Where the row of the item in quick look was drawn.
+    row_at: Option<egui::Rect>,
+    #[cfg(target_os = "linux")]
+    forever: Option<trash_ui::Forever>,
     #[cfg(target_os = "linux")]
     properties: Option<properties::Properties>,
+    /// Set when this window only picks files for another app.
+    #[cfg(target_os = "linux")]
+    choosing: Option<Box<choose::Choosing>>,
 }
 
 impl Browser {
@@ -250,8 +314,18 @@ impl Browser {
             events,
             captured: None,
             probe: None,
+            archives: archive_ui::Archives::default(),
+            used_by: in_use_ui::UsedBy::default(),
+            touched: Vec::new(),
+            cut: Vec::new(),
+            quick: None,
+            row_at: None,
+            #[cfg(target_os = "linux")]
+            forever: None,
             #[cfg(target_os = "linux")]
             properties: None,
+            #[cfg(target_os = "linux")]
+            choosing: None,
         })
     }
 
@@ -264,10 +338,23 @@ impl Browser {
 
     fn dialog_open(&self) -> bool {
         #[cfg(target_os = "linux")]
-        if self.properties.is_some() {
+        if self.properties.is_some() || self.forever.is_some() {
             return true;
         }
-        self.prompt.is_some()
+        #[cfg(target_os = "linux")]
+        if self.choosing.as_ref().is_some_and(|choose| choose.asking()) {
+            return true;
+        }
+        self.prompt.is_some() || self.archives.dialog_open() || self.used_by.dialog_open()
+    }
+
+    /// Whether this window only picks files for another app. Then nothing is
+    /// cut, deleted or opened, and there is one tab.
+    fn choosing(&self) -> bool {
+        #[cfg(target_os = "linux")]
+        return self.choosing.is_some();
+        #[cfg(not(target_os = "linux"))]
+        false
     }
 
     fn available(&self) -> bool {
@@ -321,6 +408,10 @@ impl Browser {
                         .find(|candidate| candidate.id == tab && candidate.revision == revision)
                     {
                         tab.apply_listing(result);
+                        #[cfg(target_os = "linux")]
+                        if let Some(choose) = &self.choosing {
+                            choose.hide_unfit(tab);
+                        }
                     }
                 }
                 Event::Opened(result) => {
@@ -336,9 +427,20 @@ impl Browser {
                         Ok(message) => (message, false),
                         Err(error) => (error, true),
                     });
+                    if let Some((error, true)) = self.status.clone() {
+                        self.look_if_busy(&error);
+                    }
                     if refresh {
                         self.tabs.iter_mut().for_each(Tab::refresh);
                     }
+                }
+                Event::Archive(done) => self.archive_done(done),
+                Event::InUse(items, users) => self.show_users(&items, users),
+                Event::Asked(result) => {
+                    self.status = Some(match result {
+                        Ok(message) => (message, false),
+                        Err(error) => (error, true),
+                    });
                 }
                 Event::Captured(success) => self.captured = Some(success),
             }
@@ -382,7 +484,12 @@ impl Browser {
     }
 
     fn activate(&mut self, entry: Entry) {
-        if entry.kind == Kind::Folder {
+        #[cfg(target_os = "linux")]
+        if self.choosing() && entry.kind != Kind::Folder {
+            return self.choose_file(entry);
+        }
+        if !self.choosing() && self.enter(&entry) {
+        } else if entry.kind == Kind::Folder {
             self.status = None;
             self.tab_mut().navigate(entry.path);
         } else if !self.operating && !self.opening {
@@ -398,6 +505,7 @@ impl Browser {
 
     fn operate(&mut self, operation: Operation, refresh: bool) {
         if !self.operating {
+            self.touch(&operation);
             let progress = self.copying.follow();
             self.send(Request::Operate {
                 operation,
@@ -411,6 +519,23 @@ impl Browser {
         let tab = self.tab();
         if !action.enabled(tab.selection.len(), self.available()) {
             return;
+        }
+        if self.choosing() && !matches!(action, Action::Open | Action::NewFolder) {
+            return;
+        }
+        // An archive is only looked at: nothing in it can be changed.
+        if self.inside().is_some() && !matches!(action, Action::Open) {
+            return;
+        }
+        // In the Trash, Delete means for good, and nothing is moved or renamed.
+        #[cfg(target_os = "linux")]
+        if is_trash(&tab.path) {
+            if matches!(action, Action::Recycle) {
+                return self.ask_forever();
+            }
+            if !matches!(action, Action::Open | Action::Copy | Action::Properties) {
+                return;
+            }
         }
         let entries = tab.listing.as_ref().map_or_else(Vec::new, |listing| {
             listing
@@ -519,6 +644,30 @@ impl Browser {
         }
     }
 
+    /// Shows a picture or a PDF in a window of the viewer.
+    fn view(&mut self, path: PathBuf) {
+        let args = ["--view".into(), path.into_os_string()];
+        if let Err(error) = viewer::start_again(args) {
+            self.status = Some((format!("Could not open the viewer ({error})."), true));
+        }
+    }
+
+    /// The one selected file that the viewer can show, in a real folder.
+    fn viewable(&self) -> Option<PathBuf> {
+        let tab = self.tab();
+        let path = tab
+            .selection
+            .iter()
+            .next()
+            .filter(|_| tab.selection.len() == 1)?;
+        let listed = tab.listing.as_ref()?.rows.iter();
+        let folder = listed
+            .filter(|row| row.entry.path == *path)
+            .any(|row| row.entry.kind == Kind::Folder);
+        let real = self.inside().is_none() && !is_trash(&tab.path);
+        (real && viewer_math::counts(path, folder)).then(|| path.clone())
+    }
+
     fn preserve_preferences(&mut self) {
         if let Err(error) = self.prefs.save() {
             self.status = Some((error, true));
@@ -557,7 +706,13 @@ impl Browser {
     }
 
     fn receive_drop(&mut self, ctx: &egui::Context) {
-        if self.probe.is_some() || self.dialog_open() || !self.available() {
+        if self.probe.is_some()
+            || self.choosing()
+            || self.dialog_open()
+            || !self.available()
+            || is_trash(&self.tab().path)
+            || self.inside().is_some()
+        {
             return;
         }
         let paths = ctx.input(|input| {
@@ -580,6 +735,8 @@ impl Browser {
     }
 
     fn select_path(&mut self, path: PathBuf, ctrl: bool, shift: bool) {
+        #[cfg(target_os = "linux")]
+        let (ctrl, shift) = self.choose_select(&path, ctrl, shift);
         let tab = self.tab_mut();
         let range = if shift {
             let anchor = tab.anchor.as_ref().or(tab.cursor.as_ref()).unwrap_or(&path);
@@ -630,14 +787,23 @@ impl Browser {
     fn text_focused(ctx: &egui::Context) -> bool {
         ctx.memory(|memory| {
             matches!(memory.focused(), Some(id)
-            if id == egui::Id::new(ADDRESS_ID) || id == egui::Id::new(FILTER_ID))
+            if [ADDRESS_ID, FILTER_ID, NAME_ID].map(egui::Id::new).contains(&id))
         })
     }
 
     fn keyboard(&mut self, ctx: &egui::Context, editing_before: bool) {
+        #[cfg(target_os = "linux")]
+        if self.choosing.is_some() {
+            return self.choose_keys(ctx, editing_before);
+        }
         let clipboard_shortcut = clipboard_keys::take(ctx);
         let address = egui::Id::new(ADDRESS_ID);
         let filter = egui::Id::new(FILTER_ID);
+        if self.quick_is_open() {
+            // Only its own keys work while it covers the list.
+            self.quick_keys(ctx);
+            return;
+        }
         if !self.dialog_open()
             && !self.settings_open
             && ctx.input_mut(|input| input.consume_key(Modifiers::CTRL, Key::Comma))
@@ -692,6 +858,10 @@ impl Browser {
             self.action(Action::Cut);
         } else if press(Modifiers::CTRL, Key::V) {
             self.action(Action::Paste);
+        } else if press(Modifiers::CTRL, Key::Enter) {
+            if let Some(path) = self.viewable() {
+                self.view(path);
+            }
         } else if press(Modifiers::ALT, Key::Enter) {
             self.action(Action::Properties);
         } else if press(Modifiers::NONE, Key::F2) {
@@ -713,6 +883,8 @@ impl Browser {
             if let Some(path) = self.tab().cursor.clone() {
                 self.select_path(path, true, false);
             }
+        } else if press(Modifiers::NONE, Key::Space) {
+            self.quick_open(ctx);
         } else if press(Modifiers::NONE, Key::Escape) {
             self.tab_mut().clear_selection();
         } else {
@@ -735,6 +907,8 @@ impl eframe::App for Browser {
         if !self.settings_open {
             self.receive_drop(ui.ctx());
         }
+        #[cfg(target_os = "linux")]
+        self.choose_poll(ui.ctx());
         let editing = Self::text_focused(ui.ctx()) || self.dialog_open() || self.settings_open;
         self.keep_open_while_busy(ui.ctx());
         self.render(ui);

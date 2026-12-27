@@ -182,6 +182,18 @@ pub fn perform_with(
     }
 }
 
+/// Renames only if nothing has the new name.
+pub(crate) fn rename_noreplace(from: &Path, to: &Path) -> io::Result<()> {
+    let wide = |path: &Path| -> Vec<u16> { path.as_os_str().encode_wide().chain([0]).collect() };
+    let (old, new) = (wide(from), wide(to));
+    // Without the flag to replace, a taken name is an error.
+    if unsafe { MoveFileExW(old.as_ptr(), new.as_ptr(), 0) } != 0 {
+        Ok(())
+    } else {
+        Err(io::Error::last_os_error())
+    }
+}
+
 struct Apartment;
 
 impl Drop for Apartment {

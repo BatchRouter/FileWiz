@@ -3,7 +3,7 @@ use std::fs::{File, Metadata, OpenOptions};
 use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 
-pub(super) fn local_file(
+pub(crate) fn local_file(
     path: &Path,
     cancelled: &impl Fn() -> bool,
 ) -> Result<(PathBuf, Metadata, Vec<File>), &'static str> {
@@ -21,7 +21,7 @@ pub(super) fn local_file(
     }
 }
 
-pub(super) fn open_data(path: &Path) -> Result<File, &'static str> {
+pub(crate) fn open_data(path: &Path) -> Result<File, &'static str> {
     const UNREADABLE: &str = "FileWiz could not read this file.";
     // Without blocking, a pipe swapped in under this name cannot stall a thread.
     let file = OpenOptions::new()

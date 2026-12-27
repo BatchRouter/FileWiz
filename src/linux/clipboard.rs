@@ -310,7 +310,7 @@ fn convert(
     }
 }
 
-pub(super) fn file_uri(path: &Path) -> String {
+pub(crate) fn file_uri(path: &Path) -> String {
     format!("file://{}", encode_path(path))
 }
 
@@ -379,7 +379,7 @@ fn parse_uris(data: &[u8]) -> Result<Vec<PathBuf>, String> {
     Ok(paths)
 }
 
-fn parse_uri(uri: &[u8]) -> Option<PathBuf> {
+pub(crate) fn parse_uri(uri: &[u8]) -> Option<PathBuf> {
     let rest = uri.strip_prefix(b"file://")?;
     let start = rest.iter().position(|&byte| byte == b'/')?;
     if !matches!(&rest[..start], b"" | b"localhost") {

@@ -1,13 +1,17 @@
 //! Native file management shared by the standalone app and desktop hosts.
 
+mod archive;
 #[cfg_attr(target_os = "linux", path = "linux/catalog.rs")]
 mod catalog;
+#[cfg(target_os = "linux")]
+pub mod choose;
 mod copying;
 #[cfg_attr(target_os = "linux", path = "linux/file_ops.rs")]
 pub mod file_ops;
 pub mod files;
 pub use copying::{Card, Progress};
 mod icon;
+mod in_use;
 #[doc(hidden)]
 pub mod ops_probe;
 

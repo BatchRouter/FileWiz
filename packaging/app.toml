@@ -4,7 +4,7 @@ name = "FileWiz"
 id = "com.batchrouter.FileWiz"
 publisher = "BatchRouter <hello@batchrouter.com>"
 publisher-url = "https://batchrouter.com"
-git-libraries = ["BatchRouter/CoreWiz", "BatchRouter/CopyWiz"]
+git-libraries = ["BatchRouter/CoreWiz", "BatchRouter/DesignWiz", "BatchRouter/CopyWiz"]
 systems = ["windows-x64", "windows-arm64"]
 # StartWiz and the website know the ZIP by this name.
 archives = "FileWiz-{system}"

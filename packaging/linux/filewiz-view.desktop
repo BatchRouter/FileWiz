@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Viewer
+Comment=Look at pictures and PDF files
+Exec=filewiz --view %f
+Icon=filewiz
+Terminal=false
+NoDisplay=true
+Categories=Graphics;Viewer;
+MimeType=image/png;image/jpeg;application/pdf;
+StartupWMClass=filewiz-view

@@ -6,39 +6,57 @@ use wiz_ui::{
     icons::{self, Icon},
 };
 
-use super::model::{Column, Row, Sort, byte_size};
+use super::model::{Column, Row, Sort};
 use super::{ADDRESS_ID, Action, Browser, FILTER_ID, MAX_TABS, Prompt};
+use super::{answers, archive_ui, viewer_math};
 use crate::catalog::{Entry, Kind};
 use crate::file_ops::Operation;
+use wiz_base::size::size;
 
 fn colors() -> wiz_ui::Palette {
     wiz_ui::theme::current(Product::FileWiz)
 }
-const ALERT: Color32 = Color32::from_rgb(255, 178, 160);
 const ROW_HEIGHT: f32 = 31.0;
 const COMPACT_ROW_HEIGHT: f32 = 24.0;
 
 impl Browser {
     pub(super) fn render(&mut self, ui: &mut Ui) {
-        Header::new(Product::FileWiz)
-            .window()
-            .show_inside(ui, |bar| {
-                bar.leading(|ui| self.tab_bar(ui));
-                bar.trailing(|ui| {
-                    if ui
-                        .add(Button::icon(Icon::Settings, "Settings (Ctrl+,)"))
-                        .clicked()
-                    {
-                        self.settings_open = true;
-                    }
-                });
+        #[cfg(target_os = "linux")]
+        let title = self.choosing.as_ref().map(|choose| choose.title.clone());
+        #[cfg(not(target_os = "linux"))]
+        let title: Option<String> = None;
+        let header = Header::new(Product::FileWiz);
+        let header = match &title {
+            Some(title) => header.title(title),
+            None => header,
+        };
+        header.window().show_inside(ui, |bar| {
+            if title.is_some() {
+                return;
+            }
+            bar.leading(|ui| self.tab_bar(ui));
+            bar.trailing(|ui| {
+                if ui
+                    .add(Button::icon(Icon::Settings, "Settings (Ctrl+,)"))
+                    .clicked()
+                {
+                    self.settings_open = true;
+                }
             });
+        });
         egui::Panel::top("filewiz-navigation")
             .frame(panel(colors().panel, 8))
             .show_inside(ui, |ui| self.navigation_bar(ui));
         egui::Panel::top("filewiz-actions")
             .frame(panel(colors().bg, 6))
             .show_inside(ui, |ui| self.actions_bar(ui));
+        // Drawn first, so the buttons of the answer are lowest.
+        #[cfg(target_os = "linux")]
+        if self.choosing.is_some() {
+            egui::Panel::bottom("filewiz-choose")
+                .frame(panel(colors().panel, 9))
+                .show_inside(ui, |ui| self.choose_row(ui));
+        }
         egui::Panel::bottom("filewiz-status")
             .frame(panel(colors().bg, 7))
             .show_inside(ui, |ui| self.status_bar(ui));
@@ -74,19 +92,35 @@ impl Browser {
                 self.copying.show_in_corner(ui.ctx());
             }
         }
+        self.quick_layer(ui.ctx());
+        self.ask_for_locked_list();
+        self.show_archive_dialogs(ui.ctx());
+        self.show_used_by(ui.ctx());
         self.show_prompt(ui.ctx());
+        #[cfg(target_os = "linux")]
+        self.show_trash_question(ui.ctx());
         #[cfg(target_os = "linux")]
         if let Some(properties) = &mut self.properties
             && !properties.show(ui.ctx())
         {
             self.properties = None;
         }
+        #[cfg(target_os = "linux")]
+        self.show_replace_question(ui.ctx());
         self.show_settings(ui.ctx());
     }
 
     fn preview_pane(&mut self, ui: &mut Ui) {
         let selection = &self.tab().selection;
-        let path = if selection.len() == 1 {
+        if self.inside().is_some() {
+            self.preview.hide();
+            ui.label("Press Space to look at a file in an archive.");
+            return;
+        }
+        let path = if self.quick_is_open() {
+            // Nothing new is read while quick look lies over this.
+            self.preview.selected()
+        } else if selection.len() == 1 {
             selection.iter().next().cloned()
         } else {
             None
@@ -315,10 +349,21 @@ impl Browser {
     }
 
     fn actions_bar(&mut self, ui: &mut Ui) {
+        #[cfg(target_os = "linux")]
+        if self.choosing.is_some() {
+            return self.choose_actions(ui);
+        }
         let mut clicked = None;
         let available = self.available();
         let count = self.tab().selection.len();
         let full = ui.available_width() >= 880.0;
+        #[cfg(target_os = "linux")]
+        if super::is_trash(&self.tab().path) {
+            return self.trash_bar(ui);
+        }
+        if self.inside().is_some() {
+            return self.archive_bar(ui);
+        }
         ui.horizontal(|ui| {
             for action in Action::TOOLBAR {
                 let enabled = action.enabled(count, available);
@@ -366,10 +411,38 @@ impl Browser {
                 if pin.clicked() {
                     self.toggle_favorite(&path);
                 }
+                self.view_menu(ui, full);
             });
         });
         if let Some(action) = clicked {
             self.action(action);
+        }
+    }
+
+    pub(super) fn view_menu(&mut self, ui: &mut Ui, full: bool) {
+        let button = Button::quiet(Icon::View, "View");
+        let button = if full { button } else { button.icon_only() };
+        let selected = !self.tab().selection.is_empty();
+        let mut look = false;
+        let mut pane = false;
+        wiz_ui::button::menu(ui, button, |ui| {
+            look = ui
+                .add_enabled(selected, egui::Button::new("Quick look   Space"))
+                .clicked();
+            pane = ui
+                .add(egui::Button::selectable(
+                    self.prefs.show_preview,
+                    "Preview pane   Alt+P",
+                ))
+                .clicked();
+            if look || pane {
+                ui.close();
+            }
+        });
+        if look {
+            self.quick_open(ui.ctx());
+        } else if pane {
+            self.toggle_preview();
         }
     }
 
@@ -403,12 +476,13 @@ impl Browser {
                         target = Some(path.clone());
                     }
                     response.context_menu(|ui| {
-                        if ui
-                            .add_enabled(
-                                self.tabs.len() < MAX_TABS,
-                                egui::Button::new("Open in new tab"),
-                            )
-                            .clicked()
+                        if !self.choosing()
+                            && ui
+                                .add_enabled(
+                                    self.tabs.len() < MAX_TABS,
+                                    egui::Button::new("Open in new tab"),
+                                )
+                                .clicked()
                         {
                             target = Some(path.clone());
                             new_tab = true;
@@ -452,18 +526,30 @@ impl Browser {
                             target = Some(entry.path.clone());
                         }
                         response.context_menu(|ui| {
-                            if ui
-                                .add_enabled(
-                                    self.tabs.len() < MAX_TABS,
-                                    egui::Button::new("Open in new tab"),
-                                )
-                                .clicked()
+                            if !self.choosing()
+                                && ui
+                                    .add_enabled(
+                                        self.tabs.len() < MAX_TABS,
+                                        egui::Button::new("Open in new tab"),
+                                    )
+                                    .clicked()
                             {
                                 target = Some(entry.path.clone());
                                 new_tab = true;
                                 ui.close();
                             }
                         });
+                    }
+                    #[cfg(target_os = "linux")]
+                    if heading == "Places"
+                        && !self.choosing()
+                        && let Some(trash) = crate::file_ops::trash::root()
+                    {
+                        let here = trash == self.tab().path;
+                        let response = labeled_button(ui, Icon::Trash, "Trash", true, here);
+                        if response.clicked() {
+                            target = Some(trash);
+                        }
                     }
                     ui.add_space(9.0);
                 }
@@ -499,7 +585,8 @@ impl Browser {
         });
         ui.add_space(9.0);
         if let Some(error) = &tab.error {
-            ui.colored_label(ALERT, error);
+            ui.colored_label(colors().danger, error);
+            self.archive_failed(ui);
             return;
         }
         let Some(listing) = &tab.listing else {
@@ -509,15 +596,24 @@ impl Browser {
         ui.spacing_mut().item_spacing.y = 1.0;
         ui.spacing_mut().scroll = egui::style::ScrollStyle::thin();
         let columns = Columns::for_width(ui.available_width());
-        let header = list_header(ui, columns, tab.sort);
+        let trash = super::is_trash(&tab.path);
+        let inside = listing.archive.is_some();
+        let header = list_header(ui, columns, tab.sort, trash);
+        let looked_at = self.quick.as_ref().map(|quick| quick.at.as_path());
+        let mut row_at = None;
         let mut intent = None;
         let visible = listing.filtered(&tab.filter);
+        let choosing = self.choosing();
         let available = self.available();
         if visible.is_empty() {
             ui.add_space(14.0);
             ui.label(
                 egui::RichText::new(if tab.filter.trim().is_empty() {
-                    "This folder has no visible items."
+                    if trash {
+                        "The trash is empty."
+                    } else {
+                        "This folder has no visible items."
+                    }
                 } else {
                     "No items match this filter."
                 })
@@ -538,6 +634,9 @@ impl Browser {
                     let selected = tab.selection.contains(&row.entry.path);
                     let cursor = tab.cursor.as_ref() == Some(&row.entry.path);
                     let response = file_row(ui, row, columns, index, selected, cursor, row_height);
+                    if looked_at == Some(row.entry.path.as_path()) {
+                        row_at = Some(response.rect);
+                    }
                     if available && response.double_clicked() {
                         intent = Some(ListIntent::Open(row.entry.clone()));
                     } else if response.clicked() {
@@ -552,6 +651,7 @@ impl Browser {
                     }
                     response.context_menu(|ui| {
                         if row.entry.kind == Kind::Folder
+                            && !choosing
                             && ui
                                 .add_enabled(
                                     available && self.tabs.len() < MAX_TABS,
@@ -562,7 +662,33 @@ impl Browser {
                             intent = Some(ListIntent::NewTab(row.entry.path.clone()));
                             ui.close();
                         }
+                        if ui.button("Quick look   Space").clicked() {
+                            intent = Some(ListIntent::Look(row.entry.path.clone()));
+                            ui.close();
+                        }
+                        let folder = row.entry.kind == Kind::Folder;
+                        if !inside
+                            && !trash
+                            && !choosing
+                            && viewer_math::counts(&row.entry.path, folder)
+                            && ui.button("View   Ctrl+Enter").clicked()
+                        {
+                            intent = Some(ListIntent::View(row.entry.path.clone()));
+                            ui.close();
+                        }
                         let count = if selected { tab.selection.len() } else { 1 };
+                        #[cfg(target_os = "linux")]
+                        if trash {
+                            if ui.button("Put back").clicked() {
+                                intent = Some(ListIntent::PutBack(row.entry.path.clone()));
+                                ui.close();
+                            }
+                            if ui.button("Delete forever   Delete").clicked() {
+                                let path = row.entry.path.clone();
+                                intent = Some(ListIntent::Menu(path, Action::Recycle));
+                                ui.close();
+                            }
+                        }
                         for action in [
                             Action::Open,
                             Action::Cut,
@@ -572,6 +698,15 @@ impl Browser {
                             Action::Recycle,
                             Action::Properties,
                         ] {
+                            if (inside || choosing) && !matches!(action, Action::Open)
+                                || trash
+                                    && !matches!(
+                                        action,
+                                        Action::Open | Action::Copy | Action::Properties
+                                    )
+                            {
+                                continue;
+                            }
                             let label = format!("{}   {}", action.label(), action.shortcut());
                             if ui
                                 .add_enabled(
@@ -584,10 +719,23 @@ impl Browser {
                                 ui.close();
                             }
                         }
+                        let menu = archive_ui::Menu {
+                            entry: &row.entry,
+                            inside,
+                            count,
+                            available,
+                        };
+                        if !trash
+                            && !choosing
+                            && let Some(extra) = archive_ui::menu(ui, &menu)
+                        {
+                            intent = Some(ListIntent::Extra(row.entry.path.clone(), extra));
+                        }
                     });
                 }
             });
         }
+        self.row_at = row_at;
         if let Some(column) = header {
             let tab = self.tab_mut();
             tab.set_sort(column);
@@ -599,6 +747,26 @@ impl Browser {
                 ListIntent::Select(path, ctrl, shift) => self.select_path(path, ctrl, shift),
                 ListIntent::Open(entry) => self.activate(entry),
                 ListIntent::NewTab(path) => self.new_tab(path),
+                ListIntent::View(path) => self.view(path),
+                ListIntent::Look(path) => {
+                    if !self.tab().selection.contains(&path) {
+                        self.select_path(path, false, false);
+                    }
+                    self.quick_open(ui.ctx());
+                }
+                #[cfg(target_os = "linux")]
+                ListIntent::PutBack(path) => {
+                    if !self.tab().selection.contains(&path) {
+                        self.select_path(path, false, false);
+                    }
+                    self.put_back();
+                }
+                ListIntent::Extra(path, extra) => {
+                    if !self.tab().selection.contains(&path) {
+                        self.select_path(path.clone(), false, false);
+                    }
+                    self.extra(extra, Some(&path));
+                }
                 ListIntent::Menu(path, action) => {
                     if !self.tab().selection.contains(&path) {
                         self.select_path(path, false, false);
@@ -645,7 +813,11 @@ impl Browser {
                     .color(colors().muted),
             );
             if let Some((status, error)) = &self.status {
-                let color = if *error { ALERT } else { colors().accent };
+                let color = if *error {
+                    colors().danger
+                } else {
+                    colors().accent
+                };
                 ui.separator();
                 ui.add(
                     egui::Label::new(egui::RichText::new(status).size(12.0).color(color))
@@ -729,11 +901,9 @@ impl Browser {
                         (true, "Copy here")
                     }
                 };
-                ui.add_space(13.0);
-                ui.horizontal(|ui| {
-                    cancel = ui.button("Cancel").clicked();
-                    submit |= ui.add_enabled(ready, egui::Button::new(confirm)).clicked();
-                });
+                let (no, yes) = answers::answers(ui, confirm, ready);
+                cancel = no;
+                submit |= yes;
             });
         if cancel || response.should_close() {
             return;
@@ -761,6 +931,11 @@ enum ListIntent {
     Open(Entry),
     NewTab(PathBuf),
     Menu(PathBuf, Action),
+    Extra(PathBuf, archive_ui::Extra),
+    Look(PathBuf),
+    View(PathBuf),
+    #[cfg(target_os = "linux")]
+    PutBack(PathBuf),
 }
 
 fn action_icon(action: Action) -> Icon {
@@ -803,28 +978,28 @@ impl Columns {
     }
 }
 
-fn list_header(ui: &mut Ui, columns: Columns, sort: Sort) -> Option<Column> {
+fn list_header(ui: &mut Ui, columns: Columns, sort: Sort, trash: bool) -> Option<Column> {
     let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 29.0), Sense::hover());
     ui.painter().rect_filled(rect, 5.0, colors().surface);
     let mut clicked = None;
     for (index, column) in Column::ALL.into_iter().enumerate() {
         let cell = columns.get(rect, index);
+        // The Trash says when an item was deleted and where it was.
+        let label = match column {
+            Column::Modified if trash => "Deleted",
+            Column::Kind if trash => "Was in",
+            _ => column.label(),
+        };
         let response = ui.interact(cell, ui.id().with(("filewiz-sort", index)), Sense::click());
-        response.widget_info(|| {
-            egui::WidgetInfo::labeled(egui::WidgetType::Button, true, column.label())
-        });
+        response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, label));
         if response.hovered() || response.has_focus() {
             ui.painter().rect_filled(cell, 4.0, colors().active);
         }
         let sorted = column == sort.column;
         let title = if sorted {
-            format!(
-                "{} {}",
-                column.label(),
-                if sort.ascending { "↑" } else { "↓" }
-            )
+            format!("{label} {}", if sort.ascending { "↑" } else { "↓" })
         } else {
-            column.label().to_owned()
+            label.to_owned()
         };
         cell_text(
             ui,
@@ -910,7 +1085,7 @@ fn file_row(
         cell_text(
             ui,
             columns.get(rect, 3),
-            &byte_size(row.bytes),
+            &size(row.bytes),
             10.0,
             colors().muted,
             false,
@@ -965,12 +1140,15 @@ fn cell_text(ui: &Ui, cell: Rect, text: &str, inset: f32, color: Color32, headin
 }
 
 fn path_label(path: &Path) -> std::borrow::Cow<'_, str> {
+    if super::is_trash(path) {
+        return "Trash".into();
+    }
     path.file_name()
         .unwrap_or(path.as_os_str())
         .to_string_lossy()
 }
 
-fn file_icon(path: &Path) -> Icon {
+pub(super) fn file_icon(path: &Path) -> Icon {
     match path
         .extension()
         .and_then(|extension| extension.to_str())
@@ -1074,8 +1252,11 @@ fn labeled_button(ui: &mut Ui, icon: Icon, label: &str, enabled: bool, selected:
 /// matters for names that are not UTF-8; spaces can be part of a real name.
 #[cfg(target_os = "linux")]
 fn typed_path(current: &Path, text: &str) -> PathBuf {
-    if text == current.to_string_lossy() {
+    if text == current.to_string_lossy() || (text == "Trash" && super::is_trash(current)) {
         return current.to_owned();
+    }
+    if text.trim_start().starts_with("trash:") || text.trim_start().starts_with("file://") {
+        return super::addressed(PathBuf::from(text.trim()));
     }
     // Look on disk only when trimming would change something.
     let trimmed = text.trim().trim_matches('"');
