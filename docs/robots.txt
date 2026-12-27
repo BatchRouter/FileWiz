@@ -1,0 +1,2 @@
+# Crawlers use /robots.txt at the hostname root.
+Sitemap: https://batchrouter.github.io/FileWiz/sitemap.xml

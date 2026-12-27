@@ -3,15 +3,51 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#101818">
   <meta name="color-scheme" content="dark">
-  <title>FileWiz | Windows 11 preview</title>
+  <title>FileWiz | A file manager with tabs and preview</title>
   <meta name="description" content="A native Windows file manager with tabs, quick filename filtering and a built-in preview. Use it on its own or open a folder from ShellWiz.">
   <link rel="canonical" href="https://batchrouter.github.io/FileWiz/">
   <link rel="stylesheet" href="assets/product.css">
   <meta property="og:type" content="website">
-  <meta property="og:title" content="FileWiz | Windows 11 preview">
+  <meta property="og:site_name" content="FileWiz">
+  <meta property="og:title" content="FileWiz | A file manager with tabs and preview">
   <meta property="og:description" content="A native Windows file manager with tabs, quick filename filtering and a built-in preview. Use it on its own or open a folder from ShellWiz.">
   <meta property="og:url" content="https://batchrouter.github.io/FileWiz/">
+  <meta property="og:image" content="https://batchrouter.github.io/FileWiz/assets/social-card.png">
+  <meta property="og:image:type" content="image/png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="FileWiz, a Windows file manager with tabs and a preview pane.">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="FileWiz | A file manager with tabs and preview">
+  <meta name="twitter:description" content="A native Windows file manager with tabs, quick filename filtering and a built-in preview. Use it on its own or open a folder from ShellWiz.">
+  <meta name="twitter:image" content="https://batchrouter.github.io/FileWiz/assets/social-card.png">
+  <meta name="twitter:image:alt" content="FileWiz, a Windows file manager with tabs and a preview pane.">
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "SoftwareApplication",
+    "url": "https://batchrouter.github.io/FileWiz/",
+    "description": "A native Windows file manager with tabs, quick filename filtering and a built-in preview. Use it on its own or open a folder from ShellWiz.",
+    "publisher": {
+      "@type": "Organization",
+      "name": "BatchRouter",
+      "url": "https://batchrouter.com/"
+    },
+    "name": "FileWiz",
+    "image": "https://batchrouter.github.io/FileWiz/assets/social-card.png",
+    "softwareVersion": "0.2.0",
+    "applicationCategory": "UtilitiesApplication",
+    "operatingSystem": [
+      "Windows"
+    ],
+    "offers": {
+      "@type": "Offer",
+      "price": 0
+    }
+  }
+  </script>
   <link rel="icon" type="image/svg+xml" href="./assets/filewiz.svg">
   <!-- wiz:assets -->
   <!-- /wiz:assets -->
@@ -23,21 +59,18 @@
     <section class="hero" aria-labelledby="page-title">
       <div class="frame hero-grid">
         <div class="hero-copy">
-          <p class="eyebrow">Windows 11 · v0.2.0 preview</p>
           <h1 id="page-title">Keep folders in view</h1>
-          <p>A native Windows file manager with tabs, quick filename filtering and a built-in preview. Use it on its own or open a folder from ShellWiz.</p>
+          <p>A native Windows file manager with tabs, quick filename filtering and a built-in preview. Use it on its own or open a folder from ShellWiz. This is a preview for Windows 11.</p>
           <div class="ewz-panel">
             <a class="button button-primary ewz-download" href="https://github.com/BatchRouter/FileWiz/releases/download/v0.2.0/FileWiz-Setup.ewz">Download universal installer <span class="ewz-extension">.ewz</span></a>
-            <p class="ewz-platforms">Windows 11 on x64 and ARM64</p>
-            <p>Open the file with <a href="https://batchrouter.github.io/ExeWiz/">ExeWiz</a> and choose Install.</p>
+            <p class="ewz-platforms">Windows 11, on x64 and ARM64</p>
+            <p>Open the file with <a href="https://batchrouter.github.io/ExeWiz/">ExeWiz</a>.</p>
             <p><a href="https://github.com/BatchRouter/FileWiz/releases/download/v0.2.0/SHA256SUMS">Installer SHA-256 checksums</a></p>
+            <p>Version 0.2.0</p>
           </div>
           <div class="actions">
-            <a class="ewz-alternative" href="https://github.com/BatchRouter/FileWiz/releases/download/v0.2.0/filewiz-windows-x64-setup.exe"><span aria-hidden="true">↓</span> Windows setup for x64</a>
-            <a href="https://github.com/BatchRouter/FileWiz/releases/download/v0.2.0/filewiz-windows-arm64-setup.exe">Setup for ARM64</a>
-            <a href="https://github.com/BatchRouter/FileWiz/releases/download/v0.2.0/FileWiz-windows-x64.zip">ZIP for x64</a>
-            <a href="https://github.com/BatchRouter/FileWiz/releases/download/v0.2.0/FileWiz-windows-arm64.zip">ZIP for ARM64</a>
-            <a href="https://github.com/BatchRouter/FileWiz/releases/tag/v0.2.0">Release notes</a>
+            <a class="ewz-alternative" href="#install">Native installers</a>
+            <a class="button" href="#quick-start">Quick start</a>
           </div>
         </div>
         <figure class="app-preview">
@@ -52,9 +85,40 @@
       <section class="section" aria-labelledby="features-title">
         <h2 id="features-title">What FileWiz does</h2>
         <div class="feature-grid">
-          <div class="feature-card"><span class="feature-glyph" aria-hidden="true">▤</span><h3>Open folders in tabs</h3><p>Keep independent back and forward history for each tab. Pin frequent folders and jump to familiar Windows locations.</p></div>
-          <div class="feature-card"><span class="feature-glyph" aria-hidden="true">⌕</span><h3>Filter and sort the current folder</h3><p>Filter by filename and sort details by name, type, modified date or size.</p></div>
-          <div class="feature-card"><span class="feature-glyph" aria-hidden="true">◧</span><h3>Preview supported files</h3><p>Open the preview pane to inspect local text, PNG and JPEG files. Size limits keep previews responsive.</p></div>
+          <div class="feature-card"><h3>Open folders in tabs</h3><p>Keep independent back and forward history for each tab. Pin frequent folders and jump to familiar Windows locations.</p></div>
+          <div class="feature-card"><h3>Filter and sort the current folder</h3><p>Filter by filename and sort details by name, type, modified date or size.</p></div>
+          <div class="feature-card"><h3>Preview supported files</h3><p>Open the preview pane to inspect local text, PNG and JPEG files. Size limits keep previews responsive.</p></div>
+        </div>
+      </section>
+      <section class="section" id="install" aria-labelledby="install-title">
+        <h2 id="install-title">Install FileWiz</h2>
+        <p>FileWiz 0.2.0 is a preview for Windows 11. It has a setup program and a ZIP that runs without installing.</p>
+        <div class="steps">
+          <div class="feature-card">
+            <h3>Windows</h3>
+            <p>Run in PowerShell. It checks the setup against the list of checksums and installs it for your account.</p>
+            <pre data-wiz-copy tabindex="0"><code>irm https://github.com/BatchRouter/FileWiz/releases/download/v0.2.0/install.ps1 | iex</code></pre>
+          </div>
+        </div>
+        <p>The files are not signed by Microsoft, so Windows may warn when you open them.</p>
+        <div class="steps">
+          <div class="feature-card">
+            <h3>Installers</h3>
+            <p class="actions">
+              <a href="https://github.com/BatchRouter/FileWiz/releases/download/v0.2.0/FileWiz-Setup.ewz">FileWiz-Setup.ewz, with ExeWiz</a>
+              <a href="https://github.com/BatchRouter/FileWiz/releases/download/v0.2.0/filewiz-windows-x64-setup.exe">Windows x64 setup</a>
+              <a href="https://github.com/BatchRouter/FileWiz/releases/download/v0.2.0/filewiz-windows-arm64-setup.exe">Windows ARM64 setup</a>
+            </p>
+          </div>
+          <div class="feature-card">
+            <h3>Portable files</h3>
+            <p class="actions">
+              <a href="https://github.com/BatchRouter/FileWiz/releases/download/v0.2.0/FileWiz-windows-x64.zip">Windows x64 ZIP</a>
+              <a href="https://github.com/BatchRouter/FileWiz/releases/download/v0.2.0/FileWiz-windows-arm64.zip">Windows ARM64 ZIP</a>
+              <a href="https://github.com/BatchRouter/FileWiz/releases/download/v0.2.0/SHA256SUMS">SHA256SUMS</a>
+              <a href="https://github.com/BatchRouter/FileWiz/releases/tag/v0.2.0">Release notes for 0.2.0</a>
+            </p>
+          </div>
         </div>
       </section>
       <section class="section" id="quick-start" aria-labelledby="quick-start-title">
@@ -80,11 +144,11 @@
         <p>See the <a href="https://github.com/BatchRouter/FileWiz#readme">source and build instructions</a> for more detail.</p>
       </section>
       <section class="section" aria-labelledby="related-title">
-        <h2 id="related-title">The Wiz family</h2>
+        <h2 id="related-title">Goes well with</h2>
         <ul class="next-grid">
-          <li class="feature-card"><a href="https://github.com/BatchRouter/ShellWiz">ShellWiz</a><p>Open FileWiz from the desktop shell.</p></li>
-          <li class="feature-card"><a href="https://github.com/BatchRouter/KeyWiz">KeyWiz</a><p>Assign a shortcut to open FileWiz.</p></li>
-          <li class="feature-card"><a href="https://github.com/BatchRouter/DesignWiz">DesignWiz</a><p>Explore the common UI and palettes.</p></li>
+          <li class="feature-card"><a href="https://batchrouter.github.io/ShellWiz/">ShellWiz</a><p>Replace the Windows taskbar with one you can arrange yourself.</p></li>
+          <li class="feature-card"><a href="https://batchrouter.github.io/KeyWiz/">KeyWiz</a><p>Give the ShellWiz actions you use most a shortcut of their own.</p></li>
+          <li class="feature-card"><a href="https://batchrouter.github.io/ZipWiz/">ZipWiz</a><p>Pack, browse, test and restore archives from the desktop or the command line.</p></li>
         </ul>
       </section>
     </div>
