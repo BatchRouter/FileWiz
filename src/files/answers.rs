@@ -11,6 +11,7 @@ fn row<T>(ui: &mut Ui, buttons: impl FnOnce(&mut Ui) -> T) -> T {
 }
 
 /// Whether "Cancel" and whether the other button was pressed.
+#[cfg(target_os = "linux")]
 pub(super) fn answers(ui: &mut Ui, yes: &str, ready: bool) -> (bool, bool) {
     row(ui, |ui| {
         let yes = wiz_ui::Button::new(wiz_ui::Role::Primary, None, yes);

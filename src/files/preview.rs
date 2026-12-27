@@ -28,10 +28,7 @@ use windows_sys::Win32::Storage::FileSystem::{
     FILE_FLAG_OPEN_REPARSE_POINT, FILE_READ_ATTRIBUTES, FILE_SHARE_READ, FILE_SHARE_WRITE,
     FILE_TYPE_DISK, GetDriveTypeW, GetFileType,
 };
-use wiz_ui::{
-    Product, fonts,
-    icons::{self, Icon},
-};
+use wiz_ui::{Notice, Product, fonts};
 
 use super::upright;
 use wiz_base::size::size;
@@ -165,7 +162,7 @@ impl Preview {
             ui.add_space(if compact { 4.0 } else { 8.0 });
         }
         let Some(path) = path else {
-            notice(ui, Icon::Document, "Select a file to preview it.");
+            let _ = Notice::info("Select a file to preview it.").show(ui);
             return;
         };
         let title = path
@@ -196,7 +193,9 @@ impl Preview {
         ui.add_space(if compact { 4.0 } else { 9.0 });
 
         match &content.body {
-            Body::Status(message) => notice(ui, Icon::Info, message),
+            Body::Status(message) => {
+                let _ = Notice::info(message).show(ui);
+            }
             Body::Text { text, truncated } => {
                 if *truncated {
                     ui.label(
@@ -207,7 +206,7 @@ impl Preview {
                     ui.add_space(if compact { 1.0 } else { 4.0 });
                 }
                 if text.is_empty() {
-                    notice(ui, Icon::Document, "This file is empty.");
+                    let _ = Notice::info("This file is empty.").show(ui);
                     return;
                 }
                 card()
@@ -258,18 +257,6 @@ fn card() -> egui::Frame {
         .stroke(Stroke::new(1.0_f32, colors().line))
         .corner_radius(8.0)
         .inner_margin(10)
-}
-
-fn notice(ui: &mut Ui, icon: Icon, message: &str) {
-    card().show(ui, |ui| {
-        ui.horizontal(|ui| {
-            let (rect, _) = ui.allocate_exact_size(vec2(19.0, 19.0), egui::Sense::hover());
-            icons::paint(ui.painter(), rect, icon, colors().accent, colors().accent);
-            ui.add(
-                egui::Label::new(RichText::new(message).color(colors().muted).size(12.0)).wrap(),
-            );
-        });
-    });
 }
 
 struct Job {
