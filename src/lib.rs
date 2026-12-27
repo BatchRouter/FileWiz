@@ -97,32 +97,3 @@ pub fn log(message: &str) {
         let _ = file.write_all(line.as_bytes());
     }
 }
-
-fn save_screenshot(path: &str, image: &eframe::egui::ColorImage) -> std::io::Result<()> {
-    use std::io::{BufWriter, Error};
-    use std::path::Path;
-
-    let path = Path::new(path);
-    if let Some(parent) = path
-        .parent()
-        .filter(|parent| !parent.as_os_str().is_empty())
-    {
-        std::fs::create_dir_all(parent)?;
-    }
-    let file = std::fs::File::create(path)?;
-    let mut encoder = png::Encoder::new(
-        BufWriter::new(file),
-        image.width() as u32,
-        image.height() as u32,
-    );
-    encoder.set_color(png::ColorType::Rgba);
-    encoder.set_depth(png::BitDepth::Eight);
-    let mut writer = encoder.write_header().map_err(Error::other)?;
-    let pixels: Vec<_> = image
-        .pixels
-        .iter()
-        .flat_map(|pixel| pixel.to_array())
-        .collect();
-    writer.write_image_data(&pixels).map_err(Error::other)?;
-    writer.finish().map_err(Error::other)
-}
