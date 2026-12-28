@@ -104,7 +104,12 @@ fn draw(icon: HICON) -> Option<ColorImage> {
                     (drawn != 0).then(|| std::slice::from_raw_parts(bytes, BYTES).to_vec())
                 };
                 if let (Some(mut black), Some(white)) = (render(0), render(255)) {
-                    for (dst, src) in black.chunks_exact_mut(4).zip(white.chunks_exact(4)) {
+                    for (dst, src) in black
+                        .as_chunks_mut::<4>()
+                        .0
+                        .iter_mut()
+                        .zip(white.as_chunks::<4>().0)
+                    {
                         dst[3] = 255 - src[1].saturating_sub(dst[1]);
                         dst.swap(0, 2);
                     }
