@@ -38,7 +38,7 @@ def main(system):
         return
 
     processor, digest = KINDS[system]
-    pictures = [ROOT / "evidence" / name for name in ("filewiz.png", "filewiz-preview.png")]
+    pictures = [ROOT / "evidence" / name for name in ("filewiz.png", "filewiz-preview.png", "filewiz-split.png")]
     pictures[0].parent.mkdir(exist_ok=True)
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:
         folder = Path(folder)
