@@ -74,6 +74,8 @@ FileWiz includes [ContextWiz 0.2.0](https://github.com/BatchRouter/ContextWiz/re
 
 ## Features
 
+- To hide or restore the outlines around settings groups in FileWiz, change **Show settings borders** in [ShellWiz](https://batchrouter.github.io/ShellWiz/) under **Themes**.
+
 - Open several folders in tabs with independent Back and Forward history.
 - Jump to system places, drives, and pinned folders. Name filters apply to the current folder.
 - Sort by name, type, modified date, or size. Open the preview pane from the View menu, and show hidden items or compact rows in Settings.
