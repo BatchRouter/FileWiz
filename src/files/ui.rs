@@ -145,37 +145,20 @@ impl Browser {
                 .show(ui, |ui| {
                     ui.horizontal(|ui| {
                         for (index, tab) in self.tabs.iter().enumerate() {
-                            let name = path_label(&tab.path);
                             ui.push_id(tab.id, |ui| {
-                                let label =
-                                    egui::Button::selectable(index == self.active, name.as_ref())
-                                        .truncate();
-                                let response = ui.add_sized([113.0, 31.0], label);
+                                let (response, close_clicked) =
+                                    folder_tab(ui, tab, index == self.active, self.tabs.len() > 1);
                                 if tab.listing.as_ref().is_some_and(|l| l.archive.is_none())
                                     && !super::is_trash(&tab.path)
                                 {
                                     super::file_drag::target(ui, &response, &tab.path);
                                 }
-                                if response.middle_clicked() {
+                                if close_clicked || response.middle_clicked() {
                                     close = Some(index);
                                 } else if response.clicked() {
                                     switch = Some(index);
                                 }
                                 response.on_hover_text(tab.path.to_string_lossy());
-                                if self.tabs.len() > 1 {
-                                    if icon_button(
-                                        ui,
-                                        Icon::Close,
-                                        "Close tab (Ctrl+W)",
-                                        true,
-                                        23.0,
-                                    )
-                                    .clicked()
-                                    {
-                                        close = Some(index);
-                                    }
-                                    ui.add_space(2.0);
-                                }
                             });
                         }
                     });
@@ -1265,6 +1248,94 @@ pub(super) fn cell_text(
         galley,
         color,
     );
+}
+
+fn folder_tab(
+    ui: &mut Ui,
+    tab: &super::model::Tab,
+    active: bool,
+    closable: bool,
+) -> (Response, bool) {
+    let colors = colors();
+    let title = path_label(&tab.path);
+    let width = if closable { 152.0 } else { 128.0 };
+    let (id, rect) = ui.allocate_space(vec2(width, 33.0));
+    let mut body = rect;
+    if closable {
+        body.max.x -= 28.0;
+    }
+    let response = ui.interact(body, id, Sense::click());
+    response.widget_info(|| {
+        egui::WidgetInfo::selected(
+            egui::WidgetType::SelectableLabel,
+            ui.is_enabled(),
+            active,
+            &title,
+        )
+    });
+    let fill = if active {
+        colors.active
+    } else if response.hovered() || response.has_focus() {
+        colors.hover
+    } else {
+        colors.surface
+    };
+    let painter = ui.painter();
+    let corners = egui::CornerRadius {
+        nw: 7,
+        ne: 7,
+        sw: 2,
+        se: 2,
+    };
+    painter.rect_filled(rect, corners, fill);
+    let border = if response.has_focus() {
+        colors.accent
+    } else {
+        colors.line
+    };
+    painter.rect_stroke(rect, corners, (1.0, border), egui::StrokeKind::Inside);
+    if active {
+        painter.hline(
+            rect.x_range().shrink(2.0),
+            rect.bottom() - 1.0,
+            (2.0, colors.accent),
+        );
+    }
+    let icon = if super::is_trash(&tab.path) {
+        Icon::Trash
+    } else if tab.listing.as_ref().is_some_and(|l| l.archive.is_some()) {
+        Icon::Archive
+    } else {
+        Icon::Folder
+    };
+    let tint = if active { colors.accent } else { colors.muted };
+    paint_icon(ui, pos2(rect.left() + 17.0, rect.center().y), icon, tint);
+    cell_text(ui, body, &title, 32.0, colors.text, active);
+    let close_clicked = closable && {
+        let center = pos2(rect.right() - 16.0, rect.center().y);
+        let area = Rect::from_center_size(center, vec2(23.0, 23.0));
+        let close = ui.interact(area, id.with("close"), Sense::click());
+        let label = "Close tab (Ctrl+W)";
+        close.widget_info(|| {
+            egui::WidgetInfo::labeled(egui::WidgetType::Button, ui.is_enabled(), label)
+        });
+        let highlighted = close.hovered() || close.has_focus();
+        if highlighted {
+            painter.rect_filled(area, 5.0, colors.line);
+        }
+        paint_icon(
+            ui,
+            center,
+            Icon::Close,
+            if highlighted {
+                colors.text
+            } else {
+                colors.muted
+            },
+        );
+        close.on_hover_text(label).clicked()
+    };
+    (response, close_clicked)
 }
 
 pub(super) fn path_label(path: &Path) -> std::borrow::Cow<'_, str> {

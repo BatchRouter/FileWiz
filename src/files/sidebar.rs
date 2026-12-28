@@ -273,7 +273,7 @@ impl Sidebar {
         outcome
     }
 
-    fn expand(&mut self, ctx: &egui::Context, path: PathBuf) {
+    pub(super) fn expand(&mut self, ctx: &egui::Context, path: PathBuf) {
         if self.expanded.remove(&path).is_some() {
             self.expanded.retain(|item, _| !item.starts_with(&path));
             return;
@@ -492,13 +492,8 @@ impl Browser {
                     app: self,
                     action: &mut action,
                 };
-                heading(ui, "Favorites");
-                if self.prefs.favorites.is_empty() {
-                    ui.label(
-                        egui::RichText::new("Pin a folder to add it here.")
-                            .size(11.0)
-                            .color(colors().muted),
-                    );
+                if !self.prefs.favorites.is_empty() {
+                    heading(ui, "Favorites");
                 }
                 for pin in self.sidebar.places.favorites(&self.prefs.favorites) {
                     let name = if pin.alias.is_empty() {
@@ -620,6 +615,28 @@ struct Tree<'a> {
     action: &'a mut Option<Action>,
 }
 
+const TREE_LABEL_INSET: f32 = 23.0;
+
+fn tree_body(mut row: Rect, level: usize) -> Rect {
+    let indent = (level as f32 * 14.0).min((row.width() - 100.0).max(0.0));
+    row.min.x += indent + 19.0; // Reserve the disclosure arrow.
+    row
+}
+
+fn tree_status(ui: &mut Ui, level: usize, label: &str) -> egui::Response {
+    let (row, response) = ui.allocate_exact_size(vec2(ui.available_width(), 19.0), Sense::hover());
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Label, true, label));
+    cell_text(
+        ui,
+        tree_body(row, level),
+        label,
+        TREE_LABEL_INSET,
+        colors().muted,
+        false,
+    );
+    response
+}
+
 impl Tree<'_> {
     fn row(
         &mut self,
@@ -641,19 +658,16 @@ impl Tree<'_> {
             28.0
         };
         let width = ui.available_width();
-        let indent = (level as f32 * 14.0).min((width - 100.0).max(0.0));
         let (rect, _) = ui.allocate_exact_size(vec2(width, height), Sense::hover());
         if branch.is_none() && !ui.is_rect_visible(rect) {
             return;
         }
-        let left = rect.left() + indent;
+        let body = tree_body(rect, level);
         let active = self.app.tab().path == path;
         let colors = colors();
         // Keep the text, disclosure arrow and glyph at the exact same baseline
         // in folders and drives. Only the capacity bar extends the device row.
         let y = rect.top() + if self.app.prefs.compact { 12.0 } else { 14.0 };
-        let mut body = rect;
-        body.min.x = left + 19.0;
         let navigate = ui.interact(
             body,
             ui.next_auto_id().with((path, favorite)),
@@ -671,7 +685,7 @@ impl Tree<'_> {
             );
         }
         if !super::is_trash(path) {
-            let chevron = Rect::from_center_size(pos2(left + 10.0, y), vec2(18.0, 21.0));
+            let chevron = Rect::from_center_size(pos2(body.left() - 9.0, y), vec2(18.0, 21.0));
             let expand = ui.interact(
                 chevron,
                 navigate.id.with("expand"),
@@ -742,7 +756,7 @@ impl Tree<'_> {
                 let font = fonts::font(ui.ctx(), 11.0, fonts::REGULAR);
                 let caption = ui.painter().layout_no_wrap(free, font, colors.muted);
                 let start = line.right() - caption.size().x - 5.0;
-                let width = start - line.left() - 23.0;
+                let width = start - line.left() - TREE_LABEL_INSET;
                 if width >= 28.0 {
                     if ui
                         .painter()
@@ -765,7 +779,7 @@ impl Tree<'_> {
                     );
                 }
             }
-            cell_text(ui, line, &title, 23.0, colors.text, true);
+            cell_text(ui, line, &title, TREE_LABEL_INSET, colors.text, true);
         } else {
             let tint = self
                 .app
@@ -782,7 +796,7 @@ impl Tree<'_> {
                 tint,
                 tint,
             );
-            cell_text(ui, line, label, 23.0, colors.text, true);
+            cell_text(ui, line, label, TREE_LABEL_INSET, colors.text, true);
         }
         navigate
             .widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, &tooltip));
@@ -796,6 +810,7 @@ impl Tree<'_> {
             });
         }
         if let Some(branch) = branch {
+            let child_level = level + 1;
             match branch {
                 Some(Ok(children)) => {
                     for child in &children.folders {
@@ -804,22 +819,21 @@ impl Tree<'_> {
                             &child.path,
                             &child.label,
                             Icon::Folder,
-                            level + 1,
+                            child_level,
                             false,
                         );
                     }
                     if children.limited {
-                        ui.weak("Open to see more");
+                        tree_status(ui, child_level, "Open to see more");
                     } else if children.folders.is_empty() {
-                        ui.weak("No subfolders");
+                        tree_status(ui, child_level, "No subfolders");
                     }
                 }
                 Some(Err(error)) => {
-                    ui.add(egui::Label::new("Unavailable").truncate())
-                        .on_hover_text(error);
+                    tree_status(ui, child_level, "Unavailable").on_hover_text(error);
                 }
                 None => {
-                    ui.weak("Loading…");
+                    tree_status(ui, child_level, "Loading…");
                 }
             }
         }
@@ -855,7 +869,7 @@ fn paint_drive(ui: &Ui, drive: &Drive, body: Rect, at: egui::Pos2) {
         }
     }
     if let Some(space) = drive.space {
-        let start = pos2(body.left() + 23.0, body.bottom() - 6.0);
+        let start = pos2(body.left() + TREE_LABEL_INSET, body.bottom() - 6.0);
         let bar = Rect::from_min_size(start, vec2((body.right() - 5.0 - start.x).max(1.0), 3.0));
         let used = space.used();
         let fill = if used >= 0.9 {
@@ -877,6 +891,17 @@ fn paint_drive(ui: &Ui, drive: &Drive, body: Rect, at: egui::Pos2) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn tree_child_labels_indent_one_level_until_space_runs_out() {
+        let label_x = |width, level| {
+            let row = Rect::from_min_size(pos2(7.0, 0.0), vec2(width, 19.0));
+            tree_body(row, level).left() + TREE_LABEL_INSET
+        };
+        assert_eq!(label_x(216.0, 5), label_x(216.0, 4) + 14.0);
+        assert_eq!(label_x(156.0, 5), label_x(156.0, 4));
+        assert_eq!(label_x(90.0, 5), label_x(90.0, 0));
+    }
 
     #[test]
     fn divider_resizes_in_one_frame_and_ignores_a_drag_started_in_the_list() {

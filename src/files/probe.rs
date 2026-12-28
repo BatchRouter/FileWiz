@@ -78,6 +78,17 @@ impl Probe {
                     .find(|row| row.entry.kind == Kind::Folder && row.entry.path == source)
                     .ok_or("Files verification could not find src in the root.")?;
                 browser.activate(folder.entry.clone());
+                // Optional sample tree for checking indentation of an empty
+                // branch between siblings, without touching saved locations.
+                let documents = self.root.join("Documents");
+                let projects = documents.join("Projects");
+                let archive = projects.join("Archive");
+                let notes = archive.join("Notes");
+                if notes.is_dir() {
+                    for path in [documents, projects, archive, notes] {
+                        browser.sidebar.expand(ctx, path);
+                    }
+                }
                 self.step = Step::Source;
             }
             Step::Source => {

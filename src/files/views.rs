@@ -167,7 +167,20 @@ impl Views {
         }
 
         let (bar, _) = ui.allocate_exact_size(vec2(ui.available_width(), 31.0), Sense::hover());
-        ui.painter().rect_filled(bar, 5.0, colors.surface);
+        // The first striped file row uses surface. Give the headings a continuous
+        // tinted band and a baseline that stays visible while rows scroll.
+        let rule = colors.line.lerp_to_gamma(colors.muted, 0.38);
+        ui.painter().rect_filled(
+            bar,
+            egui::CornerRadius {
+                nw: 5,
+                ne: 5,
+                ..Default::default()
+            },
+            colors.hover,
+        );
+        ui.painter()
+            .hline(bar.x_range(), bar.bottom() - 0.5, (1.0, rule));
         let mut choice = None;
         let mut previous = None;
         for &(column, start, end) in &geo.columns {
@@ -177,17 +190,25 @@ impl Views {
                 ui.id().with(("sort", column as u8)),
                 Sense::click(),
             );
-            if hit.hovered() || hit.has_focus() {
-                ui.painter().rect_filled(hit.rect, 4.0, colors.active);
+            let active = column == sort.column;
+            if active || hit.hovered() || hit.has_focus() {
+                let fill = if hit.hovered() || hit.has_focus() {
+                    colors.active.lerp_to_gamma(colors.accent, 0.10)
+                } else {
+                    colors.active
+                };
+                ui.painter()
+                    .rect_filled(cell.shrink2(vec2(1.0, 2.0)), 4.0, fill);
             }
             if hit.clicked() {
                 choice = Some(column);
             }
             hit.context_menu(|ui| contextwiz::menu(ui, |ui| column_menu(ui, &mut self.settings)));
             let label = title(column, trash);
-            let active = column == sort.column;
             let mut text = cell;
             if active {
+                ui.painter()
+                    .hline(cell.x_range(), bar.bottom() - 1.0, (2.0, colors.accent));
                 text.max.x -= 12.0;
                 let width = ui
                     .painter()
@@ -207,7 +228,7 @@ impl Views {
                         pos2(x, y - dy),
                         pos2(x + 3.5, y + dy),
                     ],
-                    (1.3, colors.accent),
+                    (1.6, colors.accent),
                 );
             }
             cell_text(
@@ -215,7 +236,7 @@ impl Views {
                 text,
                 label,
                 9.0,
-                if active { colors.accent } else { colors.muted },
+                if active { colors.accent } else { colors.text },
                 true,
             );
             if let Some((before, left)) = previous {
@@ -226,13 +247,13 @@ impl Views {
                     .on_hover_text("Drag to resize. Right-click a title to change columns.");
                 ui.painter().vline(
                     cell.left(),
-                    cell.top() + 7.0..=cell.bottom() - 7.0,
+                    cell.top() + 5.0..=cell.bottom() - 5.0,
                     (
                         1.0,
                         if drag.hovered() || drag.dragged() {
                             colors.accent
                         } else {
-                            colors.line
+                            rule
                         },
                     ),
                 );
