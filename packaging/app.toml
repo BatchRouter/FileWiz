@@ -8,8 +8,6 @@ git-libraries = ["BatchRouter/CoreWiz", "BatchRouter/DesignWiz", "BatchRouter/Co
 systems = ["windows-x64", "windows-arm64", "linux-x64"]
 # StartWiz and the website know the ZIP by this name.
 archives = "FileWiz-{system}"
-# Take this out for the first release that is not a preview.
-preview = true
 summary = "Browse folders in tabs and preview files"
 description = """
 FileWiz is a file manager with tabs, a preview pane and keyboard

@@ -4,27 +4,27 @@
 
 ## Install
 
-**[Download the universal installer for FileWiz (.ewz)](https://github.com/BatchRouter/FileWiz/releases/download/v0.2.2/FileWiz-Setup.ewz)**
+**[Download the universal installer for FileWiz (.ewz)](https://github.com/BatchRouter/FileWiz/releases/download/v0.3.0/FileWiz-Setup.ewz)**
 
-This preview runs on Windows 11 (x64 and ARM64) and [Linux x64](#linux).
+FileWiz runs on Windows 11 (x64 and ARM64) and [Linux x64](#linux).
 
 Open the file with [ExeWiz](https://batchrouter.github.io/ExeWiz/) and choose **Install**.
 
 Or run this in PowerShell. It checks the setup against the list of checksums and installs FileWiz for your account.
 
 ```powershell
-irm https://github.com/BatchRouter/FileWiz/releases/download/v0.2.2/install.ps1 | iex
+irm https://github.com/BatchRouter/FileWiz/releases/download/v0.3.0/install.ps1 | iex
 ```
 
 ### Downloads
 
 | System | Installer | Without installing |
 | --- | --- | --- |
-| Every system, with [ExeWiz](https://github.com/BatchRouter/ExeWiz) | [FileWiz-Setup.ewz](https://github.com/BatchRouter/FileWiz/releases/download/v0.2.2/FileWiz-Setup.ewz) |  |
-| Windows x64 | [Setup](https://github.com/BatchRouter/FileWiz/releases/download/v0.2.2/filewiz-windows-x64-setup.exe) | [ZIP](https://github.com/BatchRouter/FileWiz/releases/download/v0.2.2/FileWiz-windows-x64.zip) |
-| Windows ARM64 | [Setup](https://github.com/BatchRouter/FileWiz/releases/download/v0.2.2/filewiz-windows-arm64-setup.exe) | [ZIP](https://github.com/BatchRouter/FileWiz/releases/download/v0.2.2/FileWiz-windows-arm64.zip) |
+| Every system, with [ExeWiz](https://github.com/BatchRouter/ExeWiz) | [FileWiz-Setup.ewz](https://github.com/BatchRouter/FileWiz/releases/download/v0.3.0/FileWiz-Setup.ewz) |  |
+| Windows x64 | [Setup](https://github.com/BatchRouter/FileWiz/releases/download/v0.3.0/filewiz-windows-x64-setup.exe) | [ZIP](https://github.com/BatchRouter/FileWiz/releases/download/v0.3.0/FileWiz-windows-x64.zip) |
+| Windows ARM64 | [Setup](https://github.com/BatchRouter/FileWiz/releases/download/v0.3.0/filewiz-windows-arm64-setup.exe) | [ZIP](https://github.com/BatchRouter/FileWiz/releases/download/v0.3.0/FileWiz-windows-arm64.zip) |
 
-The ZIP runs without installing. Extract all files and open `filewiz.exe`. Compare a file with [SHA256SUMS](https://github.com/BatchRouter/FileWiz/releases/download/v0.2.2/SHA256SUMS) before you open it. The programs are not signed by Microsoft, so SmartScreen can warn about them.
+The ZIP runs without installing. Extract all files and open `filewiz.exe`. Compare a file with [SHA256SUMS](https://github.com/BatchRouter/FileWiz/releases/download/v0.3.0/SHA256SUMS) before you open it. The programs are not signed by Microsoft, so SmartScreen can warn about them.
 
 Double-clicking FileWiz starts in your home folder. Favorites and view preferences live in %LOCALAPPDATA%\FileWiz.
 
@@ -50,9 +50,9 @@ Open another tab with **Ctrl+T**. Press **Alt+P** to preview a selected file.
 
 <a id="browse-and-manage-files"></a>
 
-## Explorer preview
+## Browsing folders
 
-The development build includes [ContextWiz](https://github.com/BatchRouter/ContextWiz/releases/tag/v0.1.0). FileWiz works on its own. Right-click a real file or folder to see FileWiz commands and the native actions available to that selection. On Windows choose **More actions** for Shell extensions. On Linux the menu discovers GIO applications and compatible KDE service actions.
+FileWiz includes [ContextWiz 0.2.0](https://github.com/BatchRouter/ContextWiz/releases/tag/v0.2.0). You can use FileWiz on its own or save a menu profile in ContextWiz Studio to customize available file actions. Right-click a real file or folder to see FileWiz commands and the native actions available to that selection. On Windows choose **More actions** for Shell extensions. On Linux the menu discovers GIO applications and compatible KDE service actions.
 
 - Click a breadcrumb to jump up, or click the current folder to edit its path. Drag the sidebar divider to resize it and double-click to reset. Expand folders with the arrows. Drive bars show used space, with free space alongside. Right-click favorites to reorder, rename or color them.
 - Use **Network folders** to browse an SMB host or connect to a share. FileWiz uses your desktop session and keeps recently used paths locally. Pause or clear the recent list from its menu. Eject a removable drive through its menu and wait for the OS to confirm.
@@ -139,13 +139,13 @@ FileWiz uses the `zwz` command of [ZipWiz](https://github.com/BatchRouter/ZipWiz
 
 ## Linux
 
-The 0.2.2 preview includes packages for Linux x64.
+Version 0.3.0 includes packages for Linux x64.
 
 | System | Installer | Without installing |
 | --- | --- | --- |
-| Linux x64 | [DEB](https://github.com/BatchRouter/FileWiz/releases/download/v0.2.2/filewiz-linux-x64.deb), [RPM](https://github.com/BatchRouter/FileWiz/releases/download/v0.2.2/filewiz-linux-x64.rpm) | [AppImage](https://github.com/BatchRouter/FileWiz/releases/download/v0.2.2/filewiz-linux-x64.AppImage), [tar.gz](https://github.com/BatchRouter/FileWiz/releases/download/v0.2.2/FileWiz-linux-x64.tar.gz) |
+| Linux x64 | [DEB](https://github.com/BatchRouter/FileWiz/releases/download/v0.3.0/filewiz-linux-x64.deb), [RPM](https://github.com/BatchRouter/FileWiz/releases/download/v0.3.0/filewiz-linux-x64.rpm) | [AppImage](https://github.com/BatchRouter/FileWiz/releases/download/v0.3.0/filewiz-linux-x64.AppImage), [tar.gz](https://github.com/BatchRouter/FileWiz/releases/download/v0.3.0/FileWiz-linux-x64.tar.gz) |
 
-The [Linux installer script](https://github.com/BatchRouter/FileWiz/releases/download/v0.2.2/install.sh) checks the download against [SHA256SUMS](https://github.com/BatchRouter/FileWiz/releases/download/v0.2.2/SHA256SUMS) before installing it for your account.
+The [Linux installer script](https://github.com/BatchRouter/FileWiz/releases/download/v0.3.0/install.sh) checks the download against [SHA256SUMS](https://github.com/BatchRouter/FileWiz/releases/download/v0.3.0/SHA256SUMS) before installing it for your account.
 
 To build FileWiz from source on Linux, run these commands.
 
