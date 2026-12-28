@@ -626,6 +626,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "contextwiz"
+version = "0.1.0"
+source = "git+https://github.com/BatchRouter/ContextWiz.git?rev=f2e4fb99dc82cfc954edc318ae64c4f882dbe10c#f2e4fb99dc82cfc954edc318ae64c4f882dbe10c"
+dependencies = [
+ "egui",
+ "objc2 0.6.5",
+ "objc2-app-kit 0.3.2",
+ "objc2-foundation 0.3.2",
+ "windows",
+]
+
+[[package]]
 name = "copywiz-core"
 version = "0.5.3"
 source = "git+https://github.com/BatchRouter/CopyWiz.git?rev=1fc198ab187bc354423012f5b585d677f6a4eb1c#1fc198ab187bc354423012f5b585d677f6a4eb1c"
@@ -1071,6 +1083,7 @@ dependencies = [
 name = "filewiz"
 version = "0.2.2"
 dependencies = [
+ "contextwiz",
  "copywiz-core",
  "eframe",
  "image",

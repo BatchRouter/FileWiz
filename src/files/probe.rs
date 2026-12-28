@@ -20,6 +20,10 @@ enum Step {
     Back,
     Forward,
     NewTab,
+    Split,
+    SplitCapture,
+    SplitSaved,
+    PreparePreview,
     TextPreview,
     ImageListing,
     ImagePreview,
@@ -165,6 +169,43 @@ impl Probe {
                     return Err("Files verification found incorrect new-tab history.");
                 }
                 browser.switch_tab(0);
+                browser.toggle_split();
+                browser.views.toggle_grid();
+                self.step = Step::Split;
+            }
+            Step::Split => {
+                if !browser.split_enabled() || !browser.views.grid() {
+                    return Err("FileWiz could not show the thumbnail grid in a split window.");
+                }
+                ctx.send_viewport_cmd(egui::ViewportCommand::Screenshot(Default::default()));
+                self.step = Step::SplitCapture;
+            }
+            Step::SplitCapture => {
+                let image = ctx.input(|i| {
+                    i.events.iter().find_map(|event| match event {
+                        egui::Event::Screenshot { image, .. } => Some(image.clone()),
+                        _ => None,
+                    })
+                });
+                if let Some(image) = image {
+                    browser
+                        .requests
+                        .send(Request::Capture("evidence/filewiz-split.png", image))
+                        .map_err(|_| "Could not capture split view.")?;
+                    self.step = Step::SplitSaved;
+                }
+            }
+            Step::SplitSaved => {
+                if let Some(saved) = browser.captured.take() {
+                    if !saved {
+                        return Err("Could not save split view.");
+                    }
+                    browser.toggle_split();
+                    browser.views.toggle_grid();
+                    self.step = Step::PreparePreview;
+                }
+            }
+            Step::PreparePreview => {
                 let first = browser.tab();
                 if first.path != source || first.back.back() != Some(&self.root) {
                     return Err("Files verification lost the original tab history.");

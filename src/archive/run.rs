@@ -32,7 +32,7 @@ pub(crate) fn installed() -> bool {
 }
 
 #[derive(Debug)]
-pub(super) enum Stop {
+pub(crate) enum Stop {
     Cancelled,
     TooSlow,
     TooMuch,
@@ -40,7 +40,7 @@ pub(super) enum Stop {
     Failed(String),
 }
 
-pub(super) struct Call<'a> {
+pub(crate) struct Call<'a> {
     pub command: Command,
     pub password: Option<&'a str>,
     /// The most it may write.
@@ -56,7 +56,7 @@ pub(super) fn command() -> Result<Command, Stop> {
 }
 
 /// Runs it to its end. `tick` is asked now and then whether to go on.
-pub(super) fn run(call: Call<'_>, tick: &mut dyn FnMut() -> bool) -> Result<Vec<u8>, Stop> {
+pub(crate) fn run(call: Call<'_>, tick: &mut dyn FnMut() -> bool) -> Result<Vec<u8>, Stop> {
     let Call {
         mut command,
         password,

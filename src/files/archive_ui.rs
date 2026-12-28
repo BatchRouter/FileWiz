@@ -112,6 +112,7 @@ fn rows(place: &Place, index: &archive::Index, show_hidden: bool) -> Result<List
             )
         };
         listing.rows.push(Row {
+            tag: None,
             search_name: name.to_lowercase(),
             entry: Entry {
                 label: name.clone(),

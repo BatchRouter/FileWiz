@@ -50,6 +50,28 @@ Open another tab with **Ctrl+T**. Press **Alt+P** to preview a selected file.
 
 <a id="browse-and-manage-files"></a>
 
+## Explorer preview
+
+The development build includes [ContextWiz](https://github.com/BatchRouter/ContextWiz/releases/tag/v0.1.0). FileWiz works on its own. Right-click a real file or folder to see FileWiz commands and the native actions available to that selection. On Windows choose **More actions** for Shell extensions. On Linux the menu discovers GIO applications and compatible KDE service actions.
+
+- Click a breadcrumb to jump up, or click the current folder to edit its path. Drag the sidebar divider to resize it and double-click to reset. Expand folders with the arrows. Drive bars show used space, with free space alongside. Right-click favorites to reorder, rename or color them.
+- Use **Network folders** to browse an SMB host or connect to a share. FileWiz uses your desktop session and keeps recently used paths locally. Pause or clear the recent list from its menu. Eject a removable drive through its menu and wait for the OS to confirm.
+- In **View**, enable dual panes, thumbnail view, column customization, startup tab restoration or per-folder layouts. Drag a column edge to resize it. Drag on empty space to select a group. Ctrl+wheel changes thumbnail size. JPEG and PNG thumbnails are limited to bounded image sizes.
+- Drag files to folders, tabs, breadcrumbs or the other pane. Check the destination before confirming the copy. Up to four independent drop copies can run at once. Windows also supports dragging selected paths to other apps as copies.
+- Search this folder recursively or query an existing SearchWiz or FindWiz index. Folder sizes are logical totals and can skip inaccessible items and links. The tools menu can open SpaceWiz and TermWiz when available.
+- Assign a color and label to a selection, then filter with `#label` or `#label invoice`. Tags are stored by path in the FileWiz profile. Renames outside FileWiz can leave tags behind.
+
+| Shortcut | Action |
+| --- | --- |
+| Ctrl+Shift+P | Search commands and recent locations |
+| Ctrl+Shift+S / F6 | Toggle dual panes or change focus |
+| Ctrl+L / Alt+D | Edit the path, then Enter to navigate or Esc to cancel |
+| F3 | Search files |
+| Ctrl+Shift+T | Tag selection |
+| F2 with several items | Preview a batch rename |
+| Ctrl+Z | Review undo for a tracked rename or a new empty folder |
+| Ctrl+J | Review transfers in this window |
+
 ## Features
 
 - Open several folders in tabs with independent Back and Forward history.
