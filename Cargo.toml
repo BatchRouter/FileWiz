@@ -16,7 +16,7 @@ categories = ["filesystem", "gui"]
 
 [dependencies]
 eframe = { version = "0.34.3", default-features = false, features = ["default_fonts", "glow", "accesskit"] }
-wiz-ui = { git = "https://github.com/BatchRouter/DesignWiz.git", rev = "891a30a0714d50de58800c0841cd8f591117dd36", features = ["window"] }
+wiz-ui = { git = "https://github.com/BatchRouter/DesignWiz.git", rev = "b6860075754083bfe7fc0a9c31762ccc57ed71ce", features = ["window"] }
 wiz-base = { git = "https://github.com/BatchRouter/CoreWiz.git", rev = "bf703bc76b1582bc51911875769af5852b671fde", default-features = false }
 copywiz-core = { git = "https://github.com/BatchRouter/CopyWiz.git", rev = "1fc198ab187bc354423012f5b585d677f6a4eb1c" }
 image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
@@ -73,4 +73,4 @@ opt-level = 3
 
 # Keeps the scale of the screen on Linux. See third-party/README.md in DesignWiz.
 [patch.crates-io]
-winit = { git = "https://github.com/BatchRouter/DesignWiz.git", rev = "891a30a0714d50de58800c0841cd8f591117dd36" }
+winit = { git = "https://github.com/BatchRouter/DesignWiz.git", rev = "b6860075754083bfe7fc0a9c31762ccc57ed71ce" }
