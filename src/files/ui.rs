@@ -6,12 +6,14 @@ use wiz_ui::{
     icons::{self, Icon},
 };
 
+use super::archive_ui;
 use super::model::{Column, Row};
 use super::{ADDRESS_ID, Action, Browser, FILTER_ID, MAX_TABS, Prompt};
-use super::{archive_ui, viewer_math};
 use crate::catalog::{Entry, Kind};
 use crate::file_ops::Operation;
 use wiz_base::size::size;
+
+mod row_menu;
 
 fn colors() -> wiz_ui::Palette {
     wiz_ui::theme::current(Product::FileWiz)
@@ -520,129 +522,6 @@ impl Browser {
             }
             contextwiz::separator(ui);
             self.utilities_menu(ui);
-        });
-    }
-
-    fn row_menu(&self, response: &Response, row: &Row, intent: &mut Option<ListIntent>) {
-        response.context_menu(|ui| {
-            contextwiz::menu(ui, |ui| {
-                let tab = self.tab();
-                let path = &row.entry.path;
-                let selected = tab.selection.contains(path);
-                let inside = self.inside().is_some();
-                let trash = super::is_trash(&tab.path);
-                let available = self.available();
-                let choosing = self.choosing();
-                let folder = row.entry.kind == Kind::Folder;
-                let count = if selected { tab.selection.len() } else { 1 };
-                if contextwiz::item(ui, "Open", "Enter", available && count == 1) {
-                    *intent = Some(ListIntent::Open(row.entry.clone()));
-                }
-                if folder
-                    && !choosing
-                    && contextwiz::item(
-                        ui,
-                        "Open in new tab",
-                        "",
-                        available && self.tabs.len() < MAX_TABS,
-                    )
-                {
-                    *intent = Some(ListIntent::NewTab(path.clone()));
-                }
-                if contextwiz::item(ui, "Quick look", "Space", available) {
-                    *intent = Some(ListIntent::Look(path.clone()));
-                }
-                if choosing {
-                    return;
-                }
-                if !inside
-                    && !trash
-                    && viewer_math::counts(path, folder)
-                    && contextwiz::item(ui, "View", "Ctrl+Enter", available)
-                {
-                    *intent = Some(ListIntent::View(path.clone()));
-                }
-                #[cfg(target_os = "linux")]
-                if trash {
-                    if contextwiz::item(ui, "Put back", "", available) {
-                        *intent = Some(ListIntent::PutBack(path.clone()));
-                    }
-                    if contextwiz::item(ui, "Delete forever", "Delete", available) {
-                        *intent = Some(ListIntent::Menu(path.clone(), Action::Recycle));
-                    }
-                }
-                if !inside {
-                    contextwiz::separator(ui);
-                    for action in [
-                        Action::Cut,
-                        Action::Copy,
-                        Action::Paste,
-                        Action::Rename,
-                        Action::Recycle,
-                        Action::Properties,
-                    ] {
-                        if trash && !matches!(action, Action::Copy | Action::Properties) {
-                            continue;
-                        }
-                        if matches!(action, Action::Rename) && count > 1 {
-                            if contextwiz::item(ui, "Batch rename…", "F2", available) {
-                                *intent =
-                                    Some(ListIntent::Run(path.clone(), Browser::batch_rename));
-                            }
-                        } else if contextwiz::item(
-                            ui,
-                            action.label(),
-                            action.shortcut(),
-                            action.enabled(count, available),
-                        ) {
-                            *intent = Some(ListIntent::Menu(path.clone(), action));
-                        }
-                    }
-                }
-                if trash {
-                    return;
-                }
-                let menu = archive_ui::Menu {
-                    entry: &row.entry,
-                    inside,
-                    count,
-                    available,
-                };
-                if let Some(extra) = archive_ui::menu(ui, &menu) {
-                    *intent = Some(ListIntent::Extra(path.clone(), extra));
-                }
-                if inside {
-                    return;
-                }
-                contextwiz::separator(ui);
-                if contextwiz::item(ui, "Tag selection…", "Ctrl+Shift+T", available) {
-                    *intent = Some(ListIntent::Run(path.clone(), Browser::tag_selection));
-                }
-                if folder && count == 1 {
-                    if contextwiz::item(ui, "Folder sizes", "", available) {
-                        *intent = Some(ListIntent::Run(path.clone(), Browser::folder_sizes));
-                    }
-                    if contextwiz::item(ui, "Open in TermWiz", "", available) {
-                        *intent = Some(ListIntent::Run(path.clone(), Browser::terminal_here));
-                    }
-                }
-                if available {
-                    let paths = if selected {
-                        let mut v = tab.selection.iter().cloned().collect::<Vec<_>>();
-                        v.sort();
-                        v
-                    } else {
-                        vec![path.clone()]
-                    };
-                    #[cfg(windows)]
-                    let owner = self.owner;
-                    #[cfg(not(windows))]
-                    let owner = 0;
-                    if let Some(result) = contextwiz::native_menu(ui, &paths, owner) {
-                        *intent = Some(ListIntent::Native(result));
-                    }
-                }
-            })
         });
     }
 
