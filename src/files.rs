@@ -815,9 +815,11 @@ impl Browser {
     }
 
     fn text_focused(ctx: &egui::Context) -> bool {
-        ctx.memory(|memory| {
-            matches!(memory.focused(), Some(id)
-            if [ADDRESS_ID, FILTER_ID, NAME_ID].map(egui::Id::new).contains(&id))
+        ctx.memory(|memory| memory.focused()).is_some_and(|id| {
+            [ADDRESS_ID, FILTER_ID, NAME_ID]
+                .map(egui::Id::new)
+                .contains(&id)
+                || egui::TextEdit::load_state(ctx, id).is_some()
         })
     }
 
@@ -969,9 +971,15 @@ impl eframe::App for Browser {
         self.prepare_drop(ui.ctx());
         #[cfg(target_os = "linux")]
         self.choose_poll(ui.ctx());
-        let editing = Self::text_focused(ui.ctx()) || self.dialog_open() || self.settings_open;
+        // A popup can consume a shortcut and close during render. The Windows
+        // clipboard hook also sees the key, so suppress the second dispatch.
+        let editing = Self::text_focused(ui.ctx())
+            || self.dialog_open()
+            || self.settings_open
+            || egui::Popup::is_any_open(ui.ctx());
         self.keep_open_while_busy(ui.ctx());
         self.render(ui);
+        contextwiz::dialogs(ui.ctx());
         let dragging = egui::DragAndDrop::has_any_payload(ui.ctx());
         self.finish_drop(ui.ctx());
         if !dragging {
