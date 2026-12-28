@@ -10,7 +10,7 @@ use crate::catalog::{Entry, Kind};
 use crate::file_ops::trash;
 
 /// The root file system and what is mounted where removable and extra drives go.
-pub(super) fn drives() -> Vec<Entry> {
+pub(in crate::files) fn drives() -> Vec<Entry> {
     let mounts = fs::read("/proc/self/mounts").unwrap_or_default();
     let mut drives = vec![Entry {
         label: "File system".into(),
@@ -77,6 +77,7 @@ fn trashed() -> Listing {
         let label = crate::native::shown(&item.name);
         let deleted = item.deleted.unwrap_or_default();
         listing.rows.push(Row {
+            tag: None,
             search_name: label.to_lowercase(),
             entry: Entry {
                 label,
@@ -105,7 +106,7 @@ fn trashed() -> Listing {
     listing
 }
 
-pub(super) fn list(path: &Path, show_hidden: bool) -> Result<Listing, String> {
+pub(in crate::files) fn list(path: &Path, show_hidden: bool) -> Result<Listing, String> {
     if trash::root().is_some_and(|root| root == path) {
         return Ok(trashed());
     }
@@ -161,6 +162,7 @@ pub(super) fn list(path: &Path, show_hidden: bool) -> Result<Listing, String> {
         let label = crate::native::shown(&name);
         let seconds = metadata.mtime();
         listing.rows.push(Row {
+            tag: None,
             search_name: label.to_lowercase(),
             entry: Entry {
                 label,

@@ -13,6 +13,9 @@ pub(super) struct Preferences {
     pub show_preview: bool,
     pub show_hidden: bool,
     pub compact: bool,
+    pub sidebar_width: Option<u16>,
+    #[serde(skip)]
+    stored_width: Option<u16>,
     #[serde(skip)]
     profile: Option<PathBuf>,
     /// The switches as last read or saved, to tell which ones this window changed.
@@ -32,6 +35,7 @@ impl Preferences {
         }
         let mut settings = profile.as_deref().and_then(Self::read).unwrap_or_default();
         settings.stored = settings.switches();
+        settings.stored_width = settings.sidebar_width;
         settings.profile = profile;
         settings
     }
@@ -75,6 +79,7 @@ impl Preferences {
             show_preview: self.show_preview,
             show_hidden: self.show_hidden,
             compact: self.compact,
+            sidebar_width: self.sidebar_width,
             ..Self::default()
         });
         let switches = self.switches();
@@ -87,10 +92,14 @@ impl Preferences {
         if switches[2] != self.stored[2] {
             latest.compact = switches[2];
         }
+        if self.sidebar_width != self.stored_width {
+            latest.sidebar_width = self.sidebar_width;
+        }
         change(&mut latest.favorites)?;
         latest.write(profile)?;
         self.favorites = latest.favorites;
         self.stored = switches;
+        self.stored_width = self.sidebar_width;
         Ok(())
     }
 
@@ -235,6 +244,7 @@ mod tests {
         let mut second = Preferences::load_profile(Some(profile.clone()), false);
         first.toggle_favorite(&directory.0).unwrap();
         first.compact = true;
+        first.sidebar_width = Some(278);
         first.save().unwrap();
         second.show_preview = true;
         second.save().unwrap();
@@ -242,6 +252,7 @@ mod tests {
         let restored = Preferences::load_profile(Some(profile), false);
         assert!(restored.is_favorite(&directory.0));
         assert!(restored.compact && restored.show_preview);
+        assert_eq!(restored.sidebar_width, Some(278));
         assert!(second.is_favorite(&directory.0));
     }
 

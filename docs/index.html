@@ -6,13 +6,13 @@
   <meta name="theme-color" content="#101818">
   <meta name="color-scheme" content="dark">
   <title>FileWiz | A file manager with tabs and preview</title>
-  <meta name="description" content="A file manager for Windows and Linux with tabs, quick filename filtering and a built-in preview. Use it on its own or open a folder from ShellWiz.">
+  <meta name="description" content="A file manager for Windows and Linux with tabs, dual panes, thumbnails and customizable menus. Use it on its own or open a folder from ShellWiz.">
   <link rel="canonical" href="https://batchrouter.github.io/FileWiz/">
   <link rel="stylesheet" href="assets/product.css">
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="FileWiz">
   <meta property="og:title" content="FileWiz | A file manager with tabs and preview">
-  <meta property="og:description" content="A file manager for Windows and Linux with tabs, quick filename filtering and a built-in preview. Use it on its own or open a folder from ShellWiz.">
+  <meta property="og:description" content="A file manager for Windows and Linux with tabs, dual panes, thumbnails and customizable menus. Use it on its own or open a folder from ShellWiz.">
   <meta property="og:url" content="https://batchrouter.github.io/FileWiz/">
   <meta property="og:image" content="https://batchrouter.github.io/FileWiz/assets/social-card.png">
   <meta property="og:image:type" content="image/png">
@@ -21,7 +21,7 @@
   <meta property="og:image:alt" content="FileWiz, a file manager with tabs and a preview pane.">
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:title" content="FileWiz | A file manager with tabs and preview">
-  <meta name="twitter:description" content="A file manager for Windows and Linux with tabs, quick filename filtering and a built-in preview. Use it on its own or open a folder from ShellWiz.">
+  <meta name="twitter:description" content="A file manager for Windows and Linux with tabs, dual panes, thumbnails and customizable menus. Use it on its own or open a folder from ShellWiz.">
   <meta name="twitter:image" content="https://batchrouter.github.io/FileWiz/assets/social-card.png">
   <meta name="twitter:image:alt" content="FileWiz, a file manager with tabs and a preview pane.">
   <script type="application/ld+json">
@@ -29,7 +29,7 @@
     "@context": "https://schema.org",
     "@type": "SoftwareApplication",
     "url": "https://batchrouter.github.io/FileWiz/",
-    "description": "A file manager for Windows and Linux with tabs, quick filename filtering and a built-in preview. Use it on its own or open a folder from ShellWiz.",
+    "description": "A file manager for Windows and Linux with tabs, dual panes, thumbnails and customizable menus. Use it on its own or open a folder from ShellWiz.",
     "publisher": {
       "@type": "Organization",
       "name": "BatchRouter",
@@ -37,7 +37,7 @@
     },
     "name": "FileWiz",
     "image": "https://batchrouter.github.io/FileWiz/assets/social-card.png",
-    "softwareVersion": "0.2.2",
+    "softwareVersion": "0.3.0",
     "applicationCategory": "UtilitiesApplication",
     "operatingSystem": [
       "Windows",
@@ -61,13 +61,13 @@
       <div class="frame hero-grid">
         <div class="hero-copy">
           <h1 id="page-title">Keep folders in view</h1>
-          <p>A file manager for Windows and Linux with tabs, quick filename filtering and a built-in preview. Use it on its own or open a folder from ShellWiz.</p>
+          <p>A file manager for Windows and Linux with tabs, dual panes, thumbnails and customizable menus. Use it on its own or open a folder from ShellWiz.</p>
           <div class="ewz-panel">
-            <a class="button button-primary ewz-download" href="https://github.com/BatchRouter/FileWiz/releases/download/v0.2.2/FileWiz-Setup.ewz">Download universal installer <span class="ewz-extension">.ewz</span></a>
+            <a class="button button-primary ewz-download" href="https://github.com/BatchRouter/FileWiz/releases/download/v0.3.0/FileWiz-Setup.ewz">Download universal installer <span class="ewz-extension">.ewz</span></a>
             <p class="ewz-platforms">Windows 11 on x64 and ARM64, and Linux on x64</p>
             <p>Open the file with <a href="https://batchrouter.github.io/ExeWiz/">ExeWiz</a>.</p>
-            <p><a href="https://github.com/BatchRouter/FileWiz/releases/download/v0.2.2/SHA256SUMS">Installer SHA-256 checksums</a></p>
-            <p>Preview 0.2.2</p>
+            <p><a href="https://github.com/BatchRouter/FileWiz/releases/download/v0.3.0/SHA256SUMS">Installer SHA-256 checksums</a></p>
+            <p>Version 0.3.0</p>
           </div>
           <div class="actions">
             <a class="ewz-alternative" href="#install">Native installers</a>
@@ -93,17 +93,17 @@
       </section>
       <section class="section" id="install" aria-labelledby="install-title">
         <h2 id="install-title">Install FileWiz</h2>
-        <p>FileWiz 0.2.2 is a preview for Windows 11 (x64 and ARM64) and Linux x64. Choose a setup program or ZIP on Windows, or a DEB, RPM, AppImage or portable archive on Linux.</p>
+        <p>FileWiz 0.3.0 runs on Windows 11 (x64 and ARM64) and Linux x64. Choose a setup program or ZIP on Windows, or a DEB, RPM, AppImage or portable archive on Linux.</p>
         <div class="steps">
           <div class="feature-card">
             <h3>Windows</h3>
             <p>Run in PowerShell. It checks the setup against the list of checksums and installs it for your account.</p>
-            <pre data-wiz-copy tabindex="0"><code>&amp; ([scriptblock]::Create((irm https://github.com/BatchRouter/FileWiz/releases/download/v0.2.2/install.ps1))) -Version v0.2.2</code></pre>
+            <pre data-wiz-copy tabindex="0"><code>&amp; ([scriptblock]::Create((irm https://github.com/BatchRouter/FileWiz/releases/download/v0.3.0/install.ps1))) -Version v0.3.0</code></pre>
           </div>
           <div class="feature-card">
             <h3>Linux x64</h3>
             <p>Install for your account with curl and sh. FileWiz needs ZipWiz to browse archives.</p>
-            <pre data-wiz-copy tabindex="0"><code>curl -fsSL https://github.com/BatchRouter/FileWiz/releases/download/v0.2.2/install.sh | sh -s -- --version v0.2.2</code></pre>
+            <pre data-wiz-copy tabindex="0"><code>curl -fsSL https://github.com/BatchRouter/FileWiz/releases/download/v0.3.0/install.sh | sh -s -- --version v0.3.0</code></pre>
           </div>
         </div>
         <p>The files are not signed by Microsoft, so Windows may warn when you open them.</p>
@@ -111,22 +111,22 @@
           <div class="feature-card">
             <h3>Installers</h3>
             <p class="actions">
-              <a href="https://github.com/BatchRouter/FileWiz/releases/download/v0.2.2/FileWiz-Setup.ewz">FileWiz-Setup.ewz, with ExeWiz</a>
-              <a href="https://github.com/BatchRouter/FileWiz/releases/download/v0.2.2/filewiz-windows-x64-setup.exe">Windows x64 setup</a>
-              <a href="https://github.com/BatchRouter/FileWiz/releases/download/v0.2.2/filewiz-windows-arm64-setup.exe">Windows ARM64 setup</a>
-              <a href="https://github.com/BatchRouter/FileWiz/releases/download/v0.2.2/filewiz-linux-x64.deb">Linux x64 DEB</a>
-              <a href="https://github.com/BatchRouter/FileWiz/releases/download/v0.2.2/filewiz-linux-x64.rpm">Linux x64 RPM</a>
+              <a href="https://github.com/BatchRouter/FileWiz/releases/download/v0.3.0/FileWiz-Setup.ewz">FileWiz-Setup.ewz, with ExeWiz</a>
+              <a href="https://github.com/BatchRouter/FileWiz/releases/download/v0.3.0/filewiz-windows-x64-setup.exe">Windows x64 setup</a>
+              <a href="https://github.com/BatchRouter/FileWiz/releases/download/v0.3.0/filewiz-windows-arm64-setup.exe">Windows ARM64 setup</a>
+              <a href="https://github.com/BatchRouter/FileWiz/releases/download/v0.3.0/filewiz-linux-x64.deb">Linux x64 DEB</a>
+              <a href="https://github.com/BatchRouter/FileWiz/releases/download/v0.3.0/filewiz-linux-x64.rpm">Linux x64 RPM</a>
             </p>
           </div>
           <div class="feature-card">
             <h3>Portable files</h3>
             <p class="actions">
-              <a href="https://github.com/BatchRouter/FileWiz/releases/download/v0.2.2/FileWiz-windows-x64.zip">Windows x64 ZIP</a>
-              <a href="https://github.com/BatchRouter/FileWiz/releases/download/v0.2.2/FileWiz-windows-arm64.zip">Windows ARM64 ZIP</a>
-              <a href="https://github.com/BatchRouter/FileWiz/releases/download/v0.2.2/filewiz-linux-x64.AppImage">Linux x64 AppImage</a>
-              <a href="https://github.com/BatchRouter/FileWiz/releases/download/v0.2.2/FileWiz-linux-x64.tar.gz">Linux x64 tar.gz</a>
-              <a href="https://github.com/BatchRouter/FileWiz/releases/download/v0.2.2/SHA256SUMS">SHA256SUMS</a>
-              <a href="https://github.com/BatchRouter/FileWiz/releases/tag/v0.2.2">Release notes for 0.2.2</a>
+              <a href="https://github.com/BatchRouter/FileWiz/releases/download/v0.3.0/FileWiz-windows-x64.zip">Windows x64 ZIP</a>
+              <a href="https://github.com/BatchRouter/FileWiz/releases/download/v0.3.0/FileWiz-windows-arm64.zip">Windows ARM64 ZIP</a>
+              <a href="https://github.com/BatchRouter/FileWiz/releases/download/v0.3.0/filewiz-linux-x64.AppImage">Linux x64 AppImage</a>
+              <a href="https://github.com/BatchRouter/FileWiz/releases/download/v0.3.0/FileWiz-linux-x64.tar.gz">Linux x64 tar.gz</a>
+              <a href="https://github.com/BatchRouter/FileWiz/releases/download/v0.3.0/SHA256SUMS">SHA256SUMS</a>
+              <a href="https://github.com/BatchRouter/FileWiz/releases/tag/v0.3.0">Release notes for 0.3.0</a>
             </p>
           </div>
         </div>
@@ -148,9 +148,9 @@
         <ul class="preview-notes">
           <li><strong>File operations.</strong> FileWiz uses Windows handlers for copy, move and conflicts. A cancelled operation can leave some files already processed. Recycle requires confirmation and is restricted to regular items on local fixed drives.</li>
           <li><strong>Folder listings.</strong> Large folders may have a partial listing. FileWiz reports this and applies filename filters to the items listed.</li>
-          <li><strong>Explorer features.</strong> This preview covers physical files and folders. Explorer namespaces, cloud status overlays and Explorer's full context menu are outside this preview.</li>
+          <li><strong>Explorer features.</strong> Browse physical files and folders in one or two panes. Right-click a selection for ContextWiz actions and compatible system commands. Explorer namespaces and cloud status overlays are unavailable.</li>
         </ul>
-        <p>Compare your download with the <a href="https://github.com/BatchRouter/FileWiz/releases/download/v0.2.2/SHA256SUMS">SHA-256 checksums</a> before you open it. See the <a href="https://github.com/BatchRouter/FileWiz/blob/v0.2.2/README.md#linux">Linux guide</a> for setup details.</p>
+        <p>Compare your download with the <a href="https://github.com/BatchRouter/FileWiz/releases/download/v0.3.0/SHA256SUMS">SHA-256 checksums</a> before you open it. See the <a href="https://github.com/BatchRouter/FileWiz/blob/v0.3.0/README.md#linux">Linux guide</a> for setup details.</p>
         <p>See the <a href="https://github.com/BatchRouter/FileWiz#readme">source and build instructions</a> for more detail.</p>
       </section>
       <section class="section" aria-labelledby="related-title">
