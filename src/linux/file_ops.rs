@@ -1018,7 +1018,7 @@ fn unique_items(paths: Vec<PathBuf>) -> Result<Vec<PathBuf>, String> {
     Ok(result)
 }
 
-fn validate_path(path: &Path) -> Result<(), String> {
+pub(crate) fn validate_path(path: &Path) -> Result<(), String> {
     if !path.is_absolute() || path.as_os_str().as_bytes().contains(&0) {
         return Err("A full file path is required.".to_owned());
     }
@@ -1026,7 +1026,7 @@ fn validate_path(path: &Path) -> Result<(), String> {
 }
 
 /// Linux allows every byte in a name except "/" and NUL.
-fn validate_name(name: &str) -> Result<(), String> {
+pub(crate) fn validate_name(name: &str) -> Result<(), String> {
     if matches!(name, "" | "." | "..") || name.contains(['/', '\0']) || name.len() > MAX_NAME_BYTES
     {
         return Err("Enter a file or folder name without “/”.".to_owned());

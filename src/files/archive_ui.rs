@@ -112,6 +112,7 @@ fn rows(place: &Place, index: &archive::Index, show_hidden: bool) -> Result<List
             )
         };
         listing.rows.push(Row {
+            tag: None,
             search_name: name.to_lowercase(),
             entry: Entry {
                 label: name.clone(),
@@ -163,11 +164,10 @@ pub(super) struct Menu<'a> {
     pub inside: bool,
     /// How many items the menu is for.
     pub count: usize,
-    pub available: bool,
 }
 
 /// The entries that are offered. `name` is what "Extract to" makes a folder of.
-fn offers(menu: &Menu<'_>, installed: bool) -> Vec<(Extra, String)> {
+pub(super) fn offers(menu: &Menu<'_>, installed: bool) -> Vec<(Extra, String)> {
     let mut offers = Vec::new();
     if menu.inside {
         offers.push((Extra::Here, "Extract here".to_owned()));
@@ -188,25 +188,6 @@ fn offers(menu: &Menu<'_>, installed: bool) -> Vec<(Extra, String)> {
         offers.push((Extra::UsedBy, "Used by…".to_owned()));
     }
     offers
-}
-
-pub(super) fn menu(ui: &mut Ui, menu: &Menu<'_>) -> Option<Extra> {
-    let offers = offers(menu, archive::installed());
-    if offers.is_empty() {
-        return None;
-    }
-    ui.separator();
-    let mut chosen = None;
-    for (extra, label) in offers {
-        if ui
-            .add_enabled(menu.available, egui::Button::new(label))
-            .clicked()
-        {
-            chosen = Some(extra);
-            ui.close();
-        }
-    }
-    chosen
 }
 
 pub(super) struct Card {
@@ -568,7 +549,6 @@ mod tests {
             entry: &zip,
             inside: false,
             count: 1,
-            available: true,
         };
         assert_eq!(
             labels(&menu, true),

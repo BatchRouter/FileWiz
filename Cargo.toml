@@ -1,6 +1,6 @@
 [package]
 name = "filewiz"
-version = "0.2.2"
+version = "0.3.0"
 edition = "2024"
 rust-version = "1.92"
 default-run = "filewiz"
@@ -15,6 +15,7 @@ categories = ["filesystem", "gui"]
 [workspace]
 
 [dependencies]
+contextwiz = { git = "https://github.com/BatchRouter/ContextWiz.git", rev = "1956da3a2fe8170864cb9dc87fe123208a81e618" }
 eframe = { version = "0.34.3", default-features = false, features = ["default_fonts", "glow", "accesskit"] }
 wiz-ui = { git = "https://github.com/BatchRouter/DesignWiz.git", rev = "566ca276d6c0a92b0090e9d8eb54b854d476b2e9", features = ["window"] }
 wiz-base = { git = "https://github.com/BatchRouter/CoreWiz.git", rev = "bf703bc76b1582bc51911875769af5852b671fde", default-features = false }
@@ -33,15 +34,25 @@ x11rb = "0.13"
 windows-core = "0.62.2"
 windows = { version = "0.62.2", features = [
     "Win32_Foundation",
+    "Win32_Graphics_Gdi",
     "Win32_System_Com",
     "Win32_System_Com_StructuredStorage",
+    "Win32_System_Ole",
     "Win32_System_Variant",
     "Win32_UI_Shell",
+    "Win32_UI_Shell_Common",
 ] }
 windows-sys = { version = "0.61.2", features = [
     "Win32_Foundation",
+    "Win32_Graphics_Gdi",
+    "Win32_Security",
+    "Win32_NetworkManagement_NetManagement",
+    "Win32_UI_Shell_PropertiesSystem",
+    "Win32_UI_Shell_Common",
     "Win32_Storage_FileSystem",
     "Win32_System_DataExchange",
+    "Win32_System_IO",
+    "Win32_System_Ioctl",
     "Win32_System_Memory",
     "Win32_System_Ole",
     "Win32_System_Registry",

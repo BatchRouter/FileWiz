@@ -7,8 +7,15 @@ mod choose;
 mod choose_ui;
 #[cfg_attr(target_os = "linux", path = "linux/clipboard_keys.rs")]
 mod clipboard_keys;
+mod commands;
+mod file_drag;
+mod history;
 mod in_use_ui;
 mod model;
+#[cfg(windows)]
+mod native_drag;
+mod navigation;
+mod panes;
 mod preferences;
 mod preview;
 mod probe;
@@ -18,6 +25,9 @@ pub mod properties;
 mod quick;
 mod quick_load;
 mod quick_view;
+mod sidebar;
+mod tools;
+mod transfers;
 #[cfg(target_os = "linux")]
 mod trash_ui;
 mod ui;
@@ -25,6 +35,7 @@ mod upright;
 mod viewer;
 mod viewer_draw;
 mod viewer_math;
+mod views;
 #[cfg_attr(target_os = "linux", path = "linux/watch.rs")]
 mod watch;
 
@@ -242,6 +253,17 @@ enum Prompt {
 }
 
 struct Browser {
+    commands: commands::Commands,
+    history: history::History,
+    panes: panes::Panes,
+    tools: tools::Tools,
+    transfers: transfers::Transfers,
+    views: views::Views,
+    gesture: file_drag::Gesture,
+    sidebar: sidebar::Sidebar,
+    owner: isize,
+    #[cfg(windows)]
+    drag_release: Option<egui::Pos2>,
     tabs: Vec<Tab>,
     prefs: preferences::Preferences,
     preview: preview::Preview,
@@ -290,6 +312,17 @@ impl Browser {
         clipboard_keys::attach(owner);
         let prefs = preferences::Preferences::load(verify);
         Ok(Self {
+            sidebar: sidebar::Sidebar::new(verify),
+            commands: commands::Commands::new(verify),
+            history: Default::default(),
+            panes: panes::Panes::new(verify),
+            tools: Default::default(),
+            transfers: Default::default(),
+            views: Default::default(),
+            gesture: Default::default(),
+            owner,
+            #[cfg(windows)]
+            drag_release: None,
             tabs: vec![Tab::new(0, path, prefs.show_hidden, Sort::default())],
             prefs,
             preview: preview::Preview::default(),
@@ -345,7 +378,13 @@ impl Browser {
         if self.choosing.as_ref().is_some_and(|choose| choose.asking()) {
             return true;
         }
-        self.prompt.is_some() || self.archives.dialog_open() || self.used_by.dialog_open()
+        self.history.open()
+            || self.commands.open()
+            || self.tools.open()
+            || self.sidebar.dialog_open()
+            || self.prompt.is_some()
+            || self.archives.dialog_open()
+            || self.used_by.dialog_open()
     }
 
     /// Whether this window only picks files for another app. Then nothing is
@@ -408,6 +447,7 @@ impl Browser {
                         .find(|candidate| candidate.id == tab && candidate.revision == revision)
                     {
                         tab.apply_listing(result);
+                        self.commands.tag_rows(tab);
                         #[cfg(target_os = "linux")]
                         if let Some(choose) = &self.choosing {
                             choose.hide_unfit(tab);
@@ -431,6 +471,7 @@ impl Browser {
                         self.look_if_busy(&error);
                     }
                     if refresh {
+                        self.sidebar.refresh();
                         self.tabs.iter_mut().for_each(Tab::refresh);
                     }
                 }
@@ -506,6 +547,19 @@ impl Browser {
     fn operate(&mut self, operation: Operation, refresh: bool) {
         if !self.operating {
             self.touch(&operation);
+            if matches!(operation, Operation::Transfer { cut: false, .. }) {
+                self.status = self
+                    .transfers
+                    .start(self.owner, operation)
+                    .err()
+                    .map(|message| (message, true));
+                return;
+            }
+            if self.history.track(&operation) {
+                self.operating = true;
+                self.status = None;
+                return;
+            }
             let progress = self.copying.follow();
             self.send(Request::Operate {
                 operation,
@@ -696,41 +750,14 @@ impl Browser {
 
     /// Closing would cut a running copy or move off and leave it half done.
     fn keep_open_while_busy(&mut self, ctx: &egui::Context) {
-        if self.operating && ctx.input(|input| input.viewport().close_requested()) {
+        if (self.operating || self.transfers.busy())
+            && ctx.input(|input| input.viewport().close_requested())
+        {
             ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
             self.status = Some((
                 "A file operation is still running. Close FileWiz when it has finished.".into(),
                 true,
             ));
-        }
-    }
-
-    fn receive_drop(&mut self, ctx: &egui::Context) {
-        if self.probe.is_some()
-            || self.choosing()
-            || self.dialog_open()
-            || !self.available()
-            || is_trash(&self.tab().path)
-            || self.inside().is_some()
-        {
-            return;
-        }
-        let paths = ctx.input(|input| {
-            let mut seen = std::collections::HashSet::new();
-            input
-                .raw
-                .dropped_files
-                .iter()
-                .filter_map(|file| file.path.as_ref())
-                .filter(|path| path.is_absolute() && seen.insert((*path).clone()))
-                .cloned()
-                .collect::<Vec<_>>()
-        });
-        if !paths.is_empty() {
-            self.prompt = Some(Prompt::CopyDrop {
-                paths,
-                destination: self.tab().path.clone(),
-            });
         }
     }
 
@@ -769,9 +796,12 @@ impl Browser {
             .cursor
             .as_ref()
             .and_then(|path| visible.iter().position(|row| &row.entry.path == path));
+        let stride = self.views.stride();
         let next = match key {
-            Key::ArrowUp => current.map_or(0, |index| index.saturating_sub(1)),
-            Key::ArrowDown => current.map_or(0, |index| (index + 1).min(visible.len() - 1)),
+            Key::ArrowUp => current.map_or(0, |index| index.saturating_sub(stride)),
+            Key::ArrowDown => current.map_or(0, |index| (index + stride).min(visible.len() - 1)),
+            Key::ArrowLeft => current.map_or(0, |index| index.saturating_sub(1)),
+            Key::ArrowRight => current.map_or(0, |index| (index + 1).min(visible.len() - 1)),
             Key::End => visible.len() - 1,
             _ => 0,
         };
@@ -785,9 +815,11 @@ impl Browser {
     }
 
     fn text_focused(ctx: &egui::Context) -> bool {
-        ctx.memory(|memory| {
-            matches!(memory.focused(), Some(id)
-            if [ADDRESS_ID, FILTER_ID, NAME_ID].map(egui::Id::new).contains(&id))
+        ctx.memory(|memory| memory.focused()).is_some_and(|id| {
+            [ADDRESS_ID, FILTER_ID, NAME_ID]
+                .map(egui::Id::new)
+                .contains(&id)
+                || egui::TextEdit::load_state(ctx, id).is_some()
         })
     }
 
@@ -822,7 +854,17 @@ impl Browser {
             }
             pressed
         };
-        if press(Modifiers::CTRL, Key::L) {
+        if press(Modifiers::CTRL | Modifiers::SHIFT, Key::P) {
+            self.command_palette();
+        } else if press(Modifiers::CTRL | Modifiers::SHIFT, Key::T) {
+            self.tag_selection();
+        } else if press(Modifiers::CTRL, Key::Z) {
+            self.undo();
+        } else if press(Modifiers::NONE, Key::F3) {
+            self.search_files();
+        } else if press(Modifiers::CTRL, Key::J) {
+            self.transfer_center();
+        } else if press(Modifiers::CTRL, Key::L) {
             ctx.memory_mut(|memory| memory.request_focus(address));
         } else if press(Modifiers::CTRL, Key::F) {
             ctx.memory_mut(|memory| memory.request_focus(filter));
@@ -846,6 +888,7 @@ impl Browser {
         } else if press(Modifiers::ALT, Key::P) {
             self.toggle_preview();
         } else if press(Modifiers::NONE, Key::F5) {
+            self.sidebar.refresh();
             self.tab_mut().refresh();
         } else if press(Modifiers::CTRL | Modifiers::SHIFT, Key::N) {
             self.action(Action::NewFolder);
@@ -865,7 +908,11 @@ impl Browser {
         } else if press(Modifiers::ALT, Key::Enter) {
             self.action(Action::Properties);
         } else if press(Modifiers::NONE, Key::F2) {
-            self.action(Action::Rename);
+            if self.tab().selection.len() > 1 {
+                self.batch_rename();
+            } else {
+                self.action(Action::Rename);
+            }
         } else if press(Modifiers::NONE, Key::Delete) || press(Modifiers::SHIFT, Key::Delete) {
             self.action(Action::Recycle);
         } else if press(Modifiers::NONE, Key::Enter) {
@@ -890,7 +937,17 @@ impl Browser {
         } else {
             let mods = ctx.input(|input| input.modifiers);
             if !mods.alt && !mods.mac_cmd {
-                for key in [Key::ArrowUp, Key::ArrowDown, Key::Home, Key::End] {
+                for key in [
+                    Key::ArrowUp,
+                    Key::ArrowDown,
+                    Key::ArrowLeft,
+                    Key::ArrowRight,
+                    Key::Home,
+                    Key::End,
+                ] {
+                    if matches!(key, Key::ArrowLeft | Key::ArrowRight) && !self.views.grid() {
+                        continue;
+                    }
                     if press(mods, key) {
                         self.step_selection(key, mods);
                         break;
@@ -902,17 +959,32 @@ impl Browser {
 }
 
 impl eframe::App for Browser {
+    #[cfg(windows)]
+    fn raw_input_hook(&mut self, _: &egui::Context, raw: &mut egui::RawInput) {
+        self.release_drag(raw);
+    }
+
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         self.poll();
-        if !self.settings_open {
-            self.receive_drop(ui.ctx());
-        }
+        self.panes_tick(ui.ctx());
+        self.commands.update_tags(&mut self.tabs);
+        self.prepare_drop(ui.ctx());
         #[cfg(target_os = "linux")]
         self.choose_poll(ui.ctx());
-        let editing = Self::text_focused(ui.ctx()) || self.dialog_open() || self.settings_open;
+        // A popup can consume a shortcut and close during render. The Windows
+        // clipboard hook also sees the key, so suppress the second dispatch.
+        let editing = Self::text_focused(ui.ctx())
+            || self.dialog_open()
+            || self.settings_open
+            || egui::Popup::is_any_open(ui.ctx());
         self.keep_open_while_busy(ui.ctx());
         self.render(ui);
-        self.keyboard(ui.ctx(), editing);
+        contextwiz::dialogs(ui.ctx());
+        let dragging = egui::DragAndDrop::has_any_payload(ui.ctx());
+        self.finish_drop(ui.ctx());
+        if !dragging {
+            self.keyboard(ui.ctx(), editing);
+        }
         if let Some(mut probe) = self.probe.take() {
             match probe.advance(self, ui.ctx()) {
                 Ok(false) => self.probe = Some(probe),

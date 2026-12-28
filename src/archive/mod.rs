@@ -1,7 +1,7 @@
 //! Archives, read and written by the `zwz` program when it is installed. This
 //! part decides: what an archive is, what is in one, and what names are safe.
 pub(crate) mod jobs;
-mod run;
+pub(crate) mod run;
 
 use std::collections::BTreeMap;
 use std::path::{Component, Path, PathBuf};

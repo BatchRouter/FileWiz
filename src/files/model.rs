@@ -30,7 +30,7 @@ use crate::file_ops::{self, Operation};
 #[path = "../linux/listing.rs"]
 mod os;
 #[cfg(target_os = "linux")]
-use os::{drives, list};
+pub(super) use os::{drives, list};
 
 pub(super) const MAX_ROWS: usize = 6_000;
 const MAX_SCAN: usize = 24_000;
@@ -39,6 +39,7 @@ const MAX_HISTORY: usize = 64;
 pub(super) struct Row {
     pub entry: Entry,
     pub search_name: String,
+    pub tag: Option<String>,
     pub file_type: String,
     pub modified: u64,
     pub modified_label: String,
@@ -59,7 +60,9 @@ impl Listing {
         let query = query.trim().to_lowercase();
         self.rows
             .iter()
-            .filter(|row| row.search_name.contains(&query))
+            .filter(|row| {
+                super::commands::matches_filter(&row.search_name, row.tag.as_deref(), &query)
+            })
             .collect()
     }
 
@@ -111,7 +114,7 @@ impl Sort {
             (left.entry.kind != Kind::Folder).cmp(&(right.entry.kind != Kind::Folder));
         folders_first.then_with(|| {
             let column = match self.column {
-                Column::Name => left.search_name.cmp(&right.search_name),
+                Column::Name => compare_names(&left.search_name, &right.search_name),
                 Column::Modified => left.modified.cmp(&right.modified),
                 Column::Kind => left.file_type.cmp(&right.file_type),
                 Column::Size => left.bytes.cmp(&right.bytes),
@@ -121,10 +124,52 @@ impl Sort {
             } else {
                 column.reverse()
             })
-            .then_with(|| left.search_name.cmp(&right.search_name))
+            .then_with(|| compare_names(&left.search_name, &right.search_name))
             .then_with(|| left.entry.path.cmp(&right.entry.path))
         })
     }
+}
+
+/// Compare digit runs by magnitude without parsing them into a fixed-width number.
+fn compare_names(left: &str, right: &str) -> Ordering {
+    let mut left = left.as_bytes();
+    let mut right = right.as_bytes();
+    while let (Some(a), Some(b)) = (left.first(), right.first()) {
+        if a.is_ascii_digit() && b.is_ascii_digit() {
+            let (a, rest_left) = split_number(left);
+            let (b, rest_right) = split_number(right);
+            let order = compare_numbers(a, b);
+            if order != Ordering::Equal {
+                return order;
+            }
+            left = rest_left;
+            right = rest_right;
+        } else if a == b {
+            left = &left[1..];
+            right = &right[1..];
+        } else {
+            return a.cmp(b);
+        }
+    }
+    left.len().cmp(&right.len())
+}
+
+fn split_number(name: &[u8]) -> (&[u8], &[u8]) {
+    let digits = name.iter().take_while(|byte| byte.is_ascii_digit()).count();
+    name.split_at(digits)
+}
+
+fn compare_numbers(left: &[u8], right: &[u8]) -> Ordering {
+    fn significant(digits: &[u8]) -> &[u8] {
+        let zeros = digits.iter().take_while(|&&byte| byte == b'0').count();
+        &digits[zeros..]
+    }
+    let a = significant(left);
+    let b = significant(right);
+    a.len()
+        .cmp(&b.len())
+        .then_with(|| a.cmp(b))
+        .then_with(|| left.len().cmp(&right.len()))
 }
 
 /// What the address field says for a folder.
@@ -391,7 +436,17 @@ pub(super) fn worker(
                     })
                     .filter(|entry| entry.path.is_dir())
                     .collect();
-                (places, Vec::new())
+                #[cfg(windows)]
+                let drives = ["C:", "N:", "E:"]
+                    .map(|letter| Entry {
+                        label: letter.into(),
+                        path: PathBuf::from(format!("{letter}\\")),
+                        kind: Kind::Folder,
+                    })
+                    .to_vec();
+                #[cfg(not(windows))]
+                let drives = Vec::new();
+                (places, drives)
             } else {
                 (catalog::places(), drives())
             };
@@ -491,7 +546,7 @@ pub(super) fn worker(
 }
 
 #[cfg(windows)]
-fn drives() -> Vec<Entry> {
+pub(super) fn drives() -> Vec<Entry> {
     let mask = unsafe { GetLogicalDrives() };
     (0..26)
         .filter(|&bit| mask & (1 << bit) != 0)
@@ -550,6 +605,7 @@ pub(super) fn list(path: &Path, show_hidden: bool) -> Result<Listing, String> {
                 )
         };
         listing.rows.push(Row {
+            tag: None,
             search_name: label.to_lowercase(),
             entry: Entry {
                 label,
@@ -593,6 +649,61 @@ pub(super) fn local_date(ticks: u64) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn numbered_names_sort_naturally_with_folders_first_and_name_ties_ascending() {
+        let base = std::env::temp_dir().join(format!("filewiz-sort-{}", std::process::id()));
+        fs::create_dir(&base).unwrap();
+        fs::create_dir(base.join("folder10")).unwrap();
+        fs::create_dir(base.join("folder2")).unwrap();
+        for name in ["photo10.jpg", "Photo2.jpg", "photo02.jpg", "photo1.jpg"] {
+            fs::write(base.join(name), b"").unwrap();
+        }
+        let mut listing = list(&base, false).unwrap();
+        fs::remove_dir_all(base).unwrap();
+        let mut names = |column, ascending| {
+            listing.sort(Sort { column, ascending });
+            listing
+                .rows
+                .iter()
+                .map(|row| row.entry.label.clone())
+                .collect::<Vec<_>>()
+        };
+        let ascending = [
+            "folder2",
+            "folder10",
+            "photo1.jpg",
+            "Photo2.jpg",
+            "photo02.jpg",
+            "photo10.jpg",
+        ];
+        assert_eq!(names(Column::Name, true), ascending);
+        assert_eq!(
+            names(Column::Name, false),
+            [
+                "folder10",
+                "folder2",
+                "photo10.jpg",
+                "photo02.jpg",
+                "Photo2.jpg",
+                "photo1.jpg"
+            ]
+        );
+        assert_eq!(names(Column::Kind, false), ascending);
+    }
+
+    #[test]
+    fn name_sort_compares_each_number_even_beyond_integer_limits() {
+        assert!(compare_names("part2-9", "part2-10").is_lt());
+        assert!(compare_names("part0", "part00").is_lt());
+        assert!(
+            compare_names(
+                "9999999999999999999999999999999999999999",
+                "10000000000000000000000000000000000000000"
+            )
+            .is_lt()
+        );
+    }
 
     #[test]
     fn a_folder_opens_while_a_copy_waits() {

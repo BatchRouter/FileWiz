@@ -640,7 +640,7 @@ fn unique_items(paths: Vec<PathBuf>) -> Result<Vec<PathBuf>, String> {
     Ok(result)
 }
 
-fn validate_path(path: &Path) -> Result<(), String> {
+pub(crate) fn validate_path(path: &Path) -> Result<(), String> {
     let mut components = path.components();
     let prefix = match components.next() {
         Some(Component::Prefix(prefix)) => prefix.kind(),
@@ -677,7 +677,7 @@ fn validate_path(path: &Path) -> Result<(), String> {
     Ok(())
 }
 
-fn validate_name(name: &str) -> Result<(), String> {
+pub(crate) fn validate_name(name: &str) -> Result<(), String> {
     if name.is_empty()
         || name.ends_with([' ', '.'])
         || name.encode_utf16().count() > 255
@@ -912,7 +912,7 @@ impl Drop for Clipboard {
     }
 }
 
-struct GlobalBlock(HGLOBAL);
+pub(crate) struct GlobalBlock(pub(crate) HGLOBAL);
 
 impl GlobalBlock {
     fn allocate(bytes: usize) -> Result<Self, String> {
@@ -973,18 +973,21 @@ fn preferred_drop_effect() -> Result<u32, String> {
     }
 }
 
-fn put_on_clipboard(owner: HWND, paths: Vec<PathBuf>, cut: bool) -> Result<String, String> {
-    if owner.0.is_null() || unsafe { IsWindow(owner.0) } == 0 {
-        return Err("The FileWiz window is unavailable for clipboard access.".to_owned());
+/// Build a CF_HDROP payload without opening the clipboard or querying the filesystem.
+pub(crate) fn file_drop_block(paths: &[PathBuf]) -> Result<GlobalBlock, String> {
+    if paths.is_empty() || paths.len() > MAX_CLIPBOARD_ITEMS {
+        return Err(format!("Select between 1 and {MAX_CLIPBOARD_ITEMS} items."));
     }
-    let paths = unique_items(paths)?;
     let mut list = Vec::<u16>::new();
-    for path in &paths {
-        require_item(path)?;
+    for path in paths {
+        validate_path(path)?;
+        if path.file_name().is_none() {
+            return Err("Select a file or folder inside the drive.".to_owned());
+        }
         list.extend(path.as_os_str().encode_wide());
         list.push(0);
         if size_of::<DROPFILES>() + (list.len() + 1) * size_of::<u16>() > MAX_CLIPBOARD_BYTES {
-            return Err("These paths are too large for the file clipboard.".to_owned());
+            return Err("These paths are too large to transfer.".to_owned());
         }
     }
     list.push(0);
@@ -1006,6 +1009,18 @@ fn put_on_clipboard(owner: HWND, paths: Vec<PathBuf>, cut: bool) -> Result<Strin
             );
         }
     }
+    Ok(files)
+}
+
+fn put_on_clipboard(owner: HWND, paths: Vec<PathBuf>, cut: bool) -> Result<String, String> {
+    if owner.0.is_null() || unsafe { IsWindow(owner.0) } == 0 {
+        return Err("The FileWiz window is unavailable for clipboard access.".to_owned());
+    }
+    let paths = unique_items(paths)?;
+    for path in &paths {
+        require_item(path)?;
+    }
+    let files = file_drop_block(&paths)?;
     let effect = GlobalBlock::allocate(size_of::<u32>())?;
     {
         let memory = LockedGlobal::open(effect.0)?;
