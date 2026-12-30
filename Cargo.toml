@@ -1,6 +1,6 @@
 [package]
 name = "filewiz"
-version = "0.3.2"
+version = "0.3.3"
 edition = "2024"
 rust-version = "1.92"
 default-run = "filewiz"
@@ -15,7 +15,7 @@ categories = ["filesystem", "gui"]
 [workspace]
 
 [dependencies]
-contextwiz = { git = "https://github.com/BatchRouter/ContextWiz.git", rev = "1956da3a2fe8170864cb9dc87fe123208a81e618" }
+contextwiz = { git = "https://github.com/BatchRouter/ContextWiz.git", rev = "5dcff3f244f187f0c169101965073183ebe2a810" }
 eframe = { version = "0.34.3", default-features = false, features = ["default_fonts", "glow", "accesskit"] }
 wiz-ui = { git = "https://github.com/BatchRouter/DesignWiz.git", rev = "b06f703e614d0c22d9ce2803d550a06e2d779ea9", features = ["window"] }
 wiz-base = { git = "https://github.com/BatchRouter/CoreWiz.git", rev = "bf703bc76b1582bc51911875769af5852b671fde", default-features = false }
