@@ -26,3 +26,7 @@ cargo build --release --locked --bins
 Test changes to file operations using files in a temporary directory. Include the action, selection, and expected result in the pull request. Read [AGENTS.md](AGENTS.md) for shared Wiz development guidance.
 
 Contributions are covered by the [project license](LICENSE). Please follow our [code of conduct](CODE_OF_CONDUCT.md).
+
+## Publish the download page
+
+The website keeps the previous download links until all assets are published. After the tag workflow finishes, run the Product website workflow on `main` to publish the new links. The Pages check uses `HOLD` to defer publication if the release is missing, a draft or a prerelease, or lacks any linked package. A missing link in the page itself still fails the check.
