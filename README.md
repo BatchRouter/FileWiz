@@ -52,7 +52,7 @@ Open another tab with **Ctrl+T**. Press **Alt+P** to preview a selected file.
 
 ## Browsing folders
 
-FileWiz includes [ContextWiz 0.2.0](https://github.com/BatchRouter/ContextWiz/releases/tag/v0.2.0). You can use FileWiz on its own or save a menu profile in ContextWiz Studio to customize available file actions. Right-click a real file or folder to see FileWiz commands and the native actions available to that selection. On Windows choose **More actions** for Shell extensions. On Linux the menu discovers GIO applications and compatible KDE service actions.
+FileWiz includes [ContextWiz 0.2.3](https://github.com/BatchRouter/ContextWiz/tree/5dcff3f244f187f0c169101965073183ebe2a810). You can use FileWiz on its own or save a menu profile in ContextWiz Studio to customize available file actions. Right-click a real file or folder to see FileWiz commands and the native actions available to that selection. On Windows choose **More actions** for Shell extensions. On Linux the menu discovers GIO applications and compatible KDE service actions.
 
 - Click a breadcrumb to jump up, or click the current folder to edit its path. Drag the sidebar divider to resize it and double-click to reset. Expand folders with the arrows. Drive bars show used space, with free space alongside. Right-click favorites to reorder, rename or color them.
 - Use **Network folders** to browse an SMB host or connect to a share. FileWiz uses your desktop session and keeps recently used paths locally. Pause or clear the recent list from its menu. Eject a removable drive through its menu and wait for the OS to confirm.
