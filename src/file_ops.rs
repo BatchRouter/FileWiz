@@ -345,6 +345,11 @@ fn transfer(
         }
     }
 
+    // A collision or unsupported item may send the rest to Windows. A
+    // stopped CopyWiz job must never start that separate operation.
+    if !clipboard.cut && progress.stopping() {
+        return Err(STOPPED.to_owned());
+    }
     let flags = if !clipboard.cut && all_from_destination {
         BASE_FLAGS | FOF_RENAMEONCOLLISION | FOFX_PRESERVEFILEEXTENSIONS
     } else {
@@ -379,6 +384,9 @@ fn copy_plain(paths: &[PathBuf], destination: &Path, progress: &Progress) -> Res
     let mut names = HashSet::new();
     let mut targets = Vec::with_capacity(paths.len());
     for path in paths {
+        if progress.stopping() {
+            return Err(STOPPED.to_owned());
+        }
         let name = path.file_name().unwrap_or_default();
         let target = destination.join(name);
         let free = names.insert(name.to_string_lossy().to_lowercase());
@@ -427,7 +435,7 @@ fn copy_item(
             }
         }
     }
-    let placed = copied && place(&item, target).is_ok();
+    let placed = copied && place(&item, target, progress).is_ok();
     let removed = remove_partial(&staging);
     if placed {
         return Ok(true);
@@ -463,9 +471,13 @@ fn partial_folder(target: &Path) -> io::Result<PathBuf> {
 }
 
 /// Renames only if nothing has the new name, unlike `fs::rename`.
-fn place(from: &Path, to: &Path) -> io::Result<()> {
+fn place(from: &Path, to: &Path, progress: &Progress) -> io::Result<()> {
     let (from, to) = (long_path(from), long_path(to));
     patiently(|| {
+        // The user can stop while waiting for a sharing violation to clear.
+        if progress.stopping() {
+            return Err(io::Error::new(io::ErrorKind::Interrupted, STOPPED));
+        }
         if unsafe { MoveFileExW(from.as_ptr(), to.as_ptr(), 0) } != 0 {
             Ok(())
         } else {
@@ -1305,6 +1317,32 @@ mod tests {
     }
 
     #[test]
+    fn stopped_copy_neither_falls_back_on_collision_nor_places_a_staged_item() {
+        let base = std::env::temp_dir().join(format!("filewiz-stopped-{}", std::process::id()));
+        let folder = base.join("destination");
+        fs::create_dir_all(&folder).unwrap();
+        let source = base.join("file.txt");
+        let taken = folder.join("file.txt");
+        let target = folder.join("free.txt");
+        fs::write(&source, "staged").unwrap();
+        fs::write(&taken, "existing").unwrap();
+        let progress = Progress::default();
+        progress.stop();
+        assert_eq!(
+            copy_plain(std::slice::from_ref(&source), &folder, &progress),
+            Err(STOPPED.to_owned())
+        );
+        assert_eq!(
+            place(&source, &target, &progress).unwrap_err().kind(),
+            io::ErrorKind::Interrupted
+        );
+        assert_eq!(names(&folder), ["file.txt"]);
+        assert_eq!(fs::read(&source).unwrap(), b"staged");
+        assert_eq!(fs::read(&taken).unwrap(), b"existing");
+        fs::remove_dir_all(base).unwrap();
+    }
+
+    #[test]
     fn placing_waits_for_a_file_in_use_and_takes_long_paths() {
         use std::os::windows::fs::OpenOptionsExt;
         let base = std::env::temp_dir().join(format!("filewiz-place-{}", std::process::id()));
@@ -1321,12 +1359,12 @@ mod tests {
             thread::sleep(Duration::from_millis(200));
             drop(held);
         });
-        place(&from, &to).unwrap();
+        place(&from, &to, &Progress::default()).unwrap();
         scanner.join().unwrap();
         assert_eq!(fs::read(&to).unwrap(), b"new");
 
         fs::write(&from, "other").unwrap();
-        let taken = place(&from, &to).unwrap_err();
+        let taken = place(&from, &to, &Progress::default()).unwrap_err();
         assert_eq!(taken.kind(), io::ErrorKind::AlreadyExists);
         assert_eq!(fs::read(&to).unwrap(), b"new");
         assert_eq!(fs::read(&from).unwrap(), b"other");

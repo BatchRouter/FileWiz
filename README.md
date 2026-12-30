@@ -4,31 +4,31 @@
 
 ## Install
 
-**[Download the universal installer for FileWiz (.ewz)](https://github.com/BatchRouter/FileWiz/releases/download/v0.3.2/FileWiz-Setup.ewz)**
+**[Download the universal installer for FileWiz (.ewz)](https://github.com/BatchRouter/FileWiz/releases/download/v0.3.3/FileWiz-Setup.ewz)**
 
 FileWiz runs on Windows 11 (x64 and ARM64) and [Linux x64](#linux).
 
-Open the file with [ExeWiz](https://batchrouter.github.io/ExeWiz/) and choose **Install**.
+Open the file with [ExeWiz](https://batchrouter.github.io/ExeWiz/) and choose **Install**. You can also find FileWiz in [StoreWiz](https://batchrouter.github.io/StoreWiz/).
 
 Or run this in PowerShell. It checks the setup against the list of checksums and installs FileWiz for your account.
 
 ```powershell
-irm https://github.com/BatchRouter/FileWiz/releases/download/v0.3.2/install.ps1 | iex
+irm https://github.com/BatchRouter/FileWiz/releases/download/v0.3.3/install.ps1 | iex
 ```
 
 ### Downloads
 
 | System | Installer | Without installing |
 | --- | --- | --- |
-| Every system, with [ExeWiz](https://github.com/BatchRouter/ExeWiz) | [FileWiz-Setup.ewz](https://github.com/BatchRouter/FileWiz/releases/download/v0.3.2/FileWiz-Setup.ewz) |  |
-| Windows x64 | [Setup](https://github.com/BatchRouter/FileWiz/releases/download/v0.3.2/filewiz-windows-x64-setup.exe) | [ZIP](https://github.com/BatchRouter/FileWiz/releases/download/v0.3.2/FileWiz-windows-x64.zip) |
-| Windows ARM64 | [Setup](https://github.com/BatchRouter/FileWiz/releases/download/v0.3.2/filewiz-windows-arm64-setup.exe) | [ZIP](https://github.com/BatchRouter/FileWiz/releases/download/v0.3.2/FileWiz-windows-arm64.zip) |
+| Windows 11 x64 and ARM64, Linux x64, with [ExeWiz](https://github.com/BatchRouter/ExeWiz) | [FileWiz-Setup.ewz](https://github.com/BatchRouter/FileWiz/releases/download/v0.3.3/FileWiz-Setup.ewz) |  |
+| Windows x64 | [Setup](https://github.com/BatchRouter/FileWiz/releases/download/v0.3.3/filewiz-windows-x64-setup.exe) | [ZIP](https://github.com/BatchRouter/FileWiz/releases/download/v0.3.3/FileWiz-windows-x64.zip) |
+| Windows ARM64 | [Setup](https://github.com/BatchRouter/FileWiz/releases/download/v0.3.3/filewiz-windows-arm64-setup.exe) | [ZIP](https://github.com/BatchRouter/FileWiz/releases/download/v0.3.3/FileWiz-windows-arm64.zip) |
 
-The ZIP runs without installing. Extract all files and open `filewiz.exe`. Compare a file with [SHA256SUMS](https://github.com/BatchRouter/FileWiz/releases/download/v0.3.2/SHA256SUMS) before you open it. The programs are not signed by Microsoft, so SmartScreen can warn about them.
+The ZIP runs without installing. Extract all files and open `filewiz.exe`. Compare a file with [SHA256SUMS](https://github.com/BatchRouter/FileWiz/releases/download/v0.3.3/SHA256SUMS) before you open it. The programs are not signed by Microsoft, so SmartScreen can warn about them.
 
 Double-clicking FileWiz starts in your home folder. Favorites and view preferences live in %LOCALAPPDATA%\FileWiz.
 
-The downloads are for Windows. For Linux, see [Linux](#linux).
+For Linux packages and portable downloads, see [Linux](#linux).
 
 [Website](https://batchrouter.github.io/FileWiz/) · [Downloads](https://github.com/BatchRouter/FileWiz/releases) · [Docs](https://batchrouter.github.io/FileWiz/#quick-start) · [Contribute](CONTRIBUTING.md)
 
@@ -80,7 +80,7 @@ FileWiz includes [ContextWiz 0.2.0](https://github.com/BatchRouter/ContextWiz/re
 - Jump to system places, drives, and pinned folders. Name filters apply to the current folder.
 - Sort by name, type, modified date, or size. Open the preview pane from the View menu, and show hidden items or compact rows in Settings.
 - Press **Space** for quick look, a large view of the selected item over the list. The arrow keys go to the next and the previous item, or through the selected ones. **Enter** opens the item, and **Space** or **Esc** closes the view. It shows PNG and JPEG pictures, text, how many items a folder holds, and the name, type, size and date of everything else.
-- Copy with [CopyWiz](https://github.com/BatchRouter/CopyWiz). A copy that takes a moment shows how far it is, a graph of its speed, the time that is left and the current file, with buttons to pause and stop it. On Windows, the system still does moves, and copies where it has to ask something.
+- Copy with [CopyWiz](https://github.com/BatchRouter/CopyWiz). A copy that takes a moment shows how far it is, a graph of its speed, the time that is left and the current file, with buttons to pause and stop it. On Windows, the system still does moves, and copies where it has to ask something. Stopping a copy in FileWiz keeps the files already copied and cancels pending items before Windows takes over.
 - With [ZipWiz](https://github.com/BatchRouter/ZipWiz) installed, archives open like folders. See [Archives](#archives).
 - **Used by…** names the programs that have a file or a folder open, and can ask one of them to close.
 - Preview supported text and image formats. Use cut, paste, rename, and properties through Windows file operations. Moving files to the Recycle Bin and copying dropped items require confirmation.
@@ -141,13 +141,13 @@ FileWiz uses the `zwz` command of [ZipWiz](https://github.com/BatchRouter/ZipWiz
 
 ## Linux
 
-Version 0.3.2 includes packages for Linux x64.
+Version 0.3.3 includes packages for Linux x64.
 
 | System | Installer | Without installing |
 | --- | --- | --- |
-| Linux x64 | [DEB](https://github.com/BatchRouter/FileWiz/releases/download/v0.3.2/filewiz-linux-x64.deb), [RPM](https://github.com/BatchRouter/FileWiz/releases/download/v0.3.2/filewiz-linux-x64.rpm) | [AppImage](https://github.com/BatchRouter/FileWiz/releases/download/v0.3.2/filewiz-linux-x64.AppImage), [tar.gz](https://github.com/BatchRouter/FileWiz/releases/download/v0.3.2/FileWiz-linux-x64.tar.gz) |
+| Linux x64 | [DEB](https://github.com/BatchRouter/FileWiz/releases/download/v0.3.3/filewiz-linux-x64.deb), [RPM](https://github.com/BatchRouter/FileWiz/releases/download/v0.3.3/filewiz-linux-x64.rpm) | [AppImage](https://github.com/BatchRouter/FileWiz/releases/download/v0.3.3/filewiz-linux-x64.AppImage), [tar.gz](https://github.com/BatchRouter/FileWiz/releases/download/v0.3.3/FileWiz-linux-x64.tar.gz) |
 
-The [Linux installer script](https://github.com/BatchRouter/FileWiz/releases/download/v0.3.2/install.sh) checks the download against [SHA256SUMS](https://github.com/BatchRouter/FileWiz/releases/download/v0.3.2/SHA256SUMS) before installing it for your account.
+The [Linux installer script](https://github.com/BatchRouter/FileWiz/releases/download/v0.3.3/install.sh) checks the download against [SHA256SUMS](https://github.com/BatchRouter/FileWiz/releases/download/v0.3.3/SHA256SUMS) before installing it for your account.
 
 To build FileWiz from source on Linux, run these commands.
 
