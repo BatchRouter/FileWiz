@@ -639,8 +639,8 @@ dependencies = [
 
 [[package]]
 name = "contextwiz"
-version = "0.2.0"
-source = "git+https://github.com/BatchRouter/ContextWiz.git?rev=1956da3a2fe8170864cb9dc87fe123208a81e618#1956da3a2fe8170864cb9dc87fe123208a81e618"
+version = "0.2.3"
+source = "git+https://github.com/BatchRouter/ContextWiz.git?rev=5dcff3f244f187f0c169101965073183ebe2a810#5dcff3f244f187f0c169101965073183ebe2a810"
 dependencies = [
  "egui",
  "image",
@@ -1106,7 +1106,7 @@ dependencies = [
 
 [[package]]
 name = "filewiz"
-version = "0.3.2"
+version = "0.3.3"
 dependencies = [
  "contextwiz",
  "copywiz-core",
