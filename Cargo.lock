@@ -1106,7 +1106,7 @@ dependencies = [
 
 [[package]]
 name = "filewiz"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
  "contextwiz",
  "copywiz-core",
